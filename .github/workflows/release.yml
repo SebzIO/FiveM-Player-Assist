@@ -1,107 +1,73 @@
-name: Build Release Asset
+name: Release
 
+# Every push to main that changes the app is tested, built and published as a new release.
 on:
-  release:
-    types:
-      - published
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".ai/**"
   workflow_dispatch:
-    inputs:
-      release_tag:
-        description: Existing release tag to upload the built zip to. Leave blank to store only as a workflow artifact.
-        required: false
-        type: string
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+
 jobs:
-  build-windows-release:
+  release:
     runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
 
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
 
-      - name: Create virtual environment
-        shell: pwsh
-        run: python -m venv .venv
-
-      - name: Install build dependencies
-        shell: pwsh
+      - name: Install dependencies
         run: |
-          .\.venv\Scripts\python.exe -m pip install --upgrade pip
+          python -m venv .venv
           .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
-      - name: Build executable
-        shell: pwsh
-        run: |
-          $env:RPA_RELEASE_TAG = if ("${{ github.event_name }}" -eq "release") { "${{ github.event.release.tag_name }}" } else { "${{ github.event.inputs.release_tag }}" }
-          .\build_exe.ps1
+      - name: Test
+        timeout-minutes: 5
+        run: .\.venv\Scripts\python.exe -m unittest discover -v tests
 
-      - name: Build MSI installer
-        id: build_msi
-        shell: pwsh
+      - name: Choose version
         run: |
-          $env:RPA_RELEASE_TAG = if ("${{ github.event_name }}" -eq "release") { "${{ github.event.release.tag_name }}" } else { "${{ github.event.inputs.release_tag }}" }
+          $version = python .github/next_version.py
+          if ($LASTEXITCODE -ne 0) { throw "Could not choose a version." }
+          "RPA_RELEASE_TAG=v$version" | Out-File $env:GITHUB_ENV -Append
+
+      - name: Build app
+        run: .\build_exe.ps1
+
+      - name: Build packages
+        run: |
           $msiPath = .\build_msi.ps1
-          "msi_path=$msiPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Copy-Item $msiPath "FiveM-Player-Assist-$env:RPA_RELEASE_TAG-setup.msi"
+          $app = "dist\FiveM Player Assist"
+          Compress-Archive -Path "$app\FiveM Player Assist.exe", "$app\_internal" -DestinationPath "FiveM-Player-Assist-$env:RPA_RELEASE_TAG-portable-windows.zip"
 
-      - name: Archive portable package
-        id: archive_portable
-        shell: pwsh
+      - name: Check that the built app starts
         run: |
-          $manualTag = "${{ github.event.inputs.release_tag }}"
-          $tagName = if ("${{ github.event_name }}" -eq "release") {
-            "${{ github.event.release.tag_name }}"
-          } elseif ($manualTag) {
-            $manualTag
-          } else {
-            "manual-build"
-          }
-          $assetName = "RAGE-Player-Assist-$tagName-portable-windows.zip"
-          $packageDir = "dist\RAGE Player Assist"
-          $pathsToArchive = @(
-            (Join-Path $packageDir "RAGE Player Assist.exe"),
-            (Join-Path $packageDir "_internal")
-          )
-          Compress-Archive -Path $pathsToArchive -DestinationPath $assetName -Force
-          "asset_name=$assetName" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          $process = Start-Process "dist\FiveM Player Assist\FiveM Player Assist.exe" -PassThru
+          Start-Sleep -Seconds 20
+          $process.Refresh()
+          if ($process.HasExited) { throw "The app exited on startup." }
+          if ($process.MainWindowTitle -like "*exception*") { throw "The app crashed on startup." }
+          Stop-Process -Id $process.Id -Force
 
-      - name: Rename MSI asset
-        id: rename_msi
-        shell: pwsh
-        run: |
-          $manualTag = "${{ github.event.inputs.release_tag }}"
-          $tagName = if ("${{ github.event_name }}" -eq "release") {
-            "${{ github.event.release.tag_name }}"
-          } elseif ($manualTag) {
-            $manualTag
-          } else {
-            "manual-build"
-          }
-          $assetName = "RAGE-Player-Assist-$tagName-setup.msi"
-          Copy-Item "${{ steps.build_msi.outputs.msi_path }}" $assetName -Force
-          "asset_name=$assetName" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-
-      - name: Upload assets to release
-        if: github.event_name == 'release' || github.event.inputs.release_tag != ''
+      - name: Publish release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: pwsh
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $tagName = if ("${{ github.event_name }}" -eq "release") { "${{ github.event.release.tag_name }}" } else { "${{ github.event.inputs.release_tag }}" }
-          gh release upload $tagName "${{ steps.archive_portable.outputs.asset_name }}" "${{ steps.rename_msi.outputs.asset_name }}" --clobber
-
-      - name: Upload workflow artifacts
-        if: github.event_name != 'release' && github.event.inputs.release_tag == ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-release-assets
-          path: |
-            ${{ steps.archive_portable.outputs.asset_name }}
-            ${{ steps.rename_msi.outputs.asset_name }}
+          $assets = Get-ChildItem "FiveM-Player-Assist-*" -File | ForEach-Object FullName
+          gh release create $env:RPA_RELEASE_TAG $assets --target $env:GITHUB_SHA --title "FiveM Player Assist $env:RPA_RELEASE_TAG" --generate-notes

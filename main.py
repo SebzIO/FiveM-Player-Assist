@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""This script runs the main loop for the RAGE Player Assist program."""
+"""This script runs the main loop for the FiveM Player Assist program."""
 import argparse
 import sys
 
@@ -47,7 +47,6 @@ def main() -> int:
                 print("Debug mode enabled. Printing watcher activity and new chat lines.")
             if args.replay_last > 0:
                 print(f"Replaying the last {args.replay_last} parsed chat line(s) on startup.")
-            print(f"Using storage file: {config.storage_path}")
 
             run_line_handler(
                 config=config,

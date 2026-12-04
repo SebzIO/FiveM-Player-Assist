@@ -1,4 +1,4 @@
-"""Config-driven detection rules for parsed RageMP chat lines."""
+"""Config-driven detection rules for parsed FiveM chat lines."""
 from __future__ import annotations
 
 import ctypes
@@ -18,7 +18,7 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 from config.app_config import AppConfig, CategoryOverride, DetectionConfig, load_config
-from filehandler.readstorage import watch_chat as watch_ragemp_chat
+from filehandler.fivem_chat import watch_fivem_chat
 
 
 LogFunc = Callable[[str], None]
@@ -130,7 +130,7 @@ def play_sound_file(
 
 
 def _strip_chat_timestamp(line: str) -> str:
-    return re.sub(r"^\[\d{2}:\d{2}:\d{2}\]\s*", "", line, count=1)
+    return re.sub(r"^\[\d{1,2}:\d{2}:\d{2}\]\s*", "", line, count=1)
 
 
 def _extract_message_body(line: str) -> str:
@@ -286,7 +286,7 @@ def handle_line(
     for detection in config.detections:
         if _matches_detection(detection, line, normalized_line, config.mention_name):
             now = time.monotonic()
-            last_match_time = cooldown_tracker.get(detection.id, 0.0)
+            last_match_time = cooldown_tracker.get(detection.id, float("-inf"))
             if detection.cooldown_seconds > 0 and now - last_match_time < detection.cooldown_seconds:
                 if debug:
                     remaining = detection.cooldown_seconds - (now - last_match_time)
@@ -316,31 +316,18 @@ def handle_line(
 
 
 def _resolve_watcher(config: AppConfig):
-    """Return (watcher_callable, kwargs) for the configured chat source.
+    """Return (watcher_callable, kwargs) for the configured FiveM source.
 
     Keeps the detection engine identical - only the source generator changes.
     """
-    source = getattr(config, "chat_source", "ragemp")
-    if str(source).lower() == "fivem":
-        # Live NUI path bypasses the file entirely (direct CDP WS)
-        if bool(getattr(config, "fivem_use_live_nui", False)):
-            try:
-                from filehandler.fivem_live import watch_fivem_live
+    # Live NUI path bypasses the file entirely (direct CDP WS)
+    if config.fivem_use_live_nui:
+        from filehandler.fivem_live import has_websocket_client, watch_fivem_live
 
-                def _live_wrapper(**kw):
-                    # adapt signature: watch_fivem_live(poll_interval, debug, ...)
-                    poll = float(getattr(config, "fivem_live_poll_interval", 0.5) or 0.5)
-                    return watch_fivem_live(poll_interval=kw.get("poll_interval", poll), debug=kw.get("debug", False))
-
-                return _live_wrapper, {}
-            except ImportError:
-                pass  # fall back to file-tail if websocket deps missing
-        # Default FiveM: tail GTAW Assistant's current-session.txt
-        from filehandler.fivem_chat import watch_fivem_chat
-
-        return watch_fivem_chat, {"session_path": Path(config.fivem_session_path)}
-    # Default: RAGE MP
-    return watch_ragemp_chat, {"storage_path": Path(config.storage_path)}
+        if has_websocket_client():
+            return watch_fivem_live, {"poll_interval": config.fivem_live_poll_interval}
+    # Default: tail GTAW Assistant's current-session.txt
+    return watch_fivem_chat, {"session_path": Path(config.fivem_session_path)}
 
 
 def main(
@@ -367,17 +354,12 @@ def main(
     watcher_kwargs.update(extra_kwargs)
 
     # Log which source is active (useful for GUI activity log)
-    try:
-        source_label = getattr(active_config, "chat_source", "ragemp")
-        if str(source_label).lower() == "fivem":
-            if bool(getattr(active_config, "fivem_use_live_nui", False)):
-                log(f"Watcher source: FiveM (live NUI 127.0.0.1:13172)")
-            else:
-                log(f"Watcher source: FiveM (file {active_config.fivem_session_path})")
-        else:
-            log(f"Watcher source: RAGE MP ({active_config.storage_path})")
-    except Exception:
-        pass
+    if "session_path" not in extra_kwargs:
+        log("Watcher source: FiveM (live NUI 127.0.0.1:13172)")
+    else:
+        if active_config.fivem_use_live_nui:
+            log("Live NUI needs the websocket-client package; using the session file instead.")
+        log(f"Watcher source: FiveM (file {active_config.fivem_session_path})")
 
     for line in watcher(**watcher_kwargs):
         handle_line(

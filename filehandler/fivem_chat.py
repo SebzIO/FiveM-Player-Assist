@@ -9,12 +9,8 @@ Format per FiveMChatCaptureController.cs:
     [DATE: DD/MMM/YYYY | TIME: HH:MM:SS]   <- header, first line of session
     [HH:MM:SS] <message>                  <- one per captured NUI line
 
-This module mirrors filehandler/readstorage.py's public API (watch_chat) but
-reads the plain-text session file instead of RAGE's JSON .storage. It is
-deliberately a polling tailer so it can run without filesystem watchers.
-
-Reuse target: can be imported directly by detections/linehandler.py and by the
-GUI without changing existing RAGE logic.
+This module is deliberately a polling tailer so it can run without filesystem
+watchers. It is used by detections/linehandler.py and by the GUI.
 """
 
 from __future__ import annotations
@@ -49,13 +45,8 @@ def _read_fivem_lines(session_path: Path) -> list[str]:
     """Read the session file, return cleaned chat lines (header stripped, blanks removed)."""
     if not session_path.exists():
         return []
-    try:
-        # Use shared read so we don't collide with GTAW Assistant's FileShare.ReadWrite writer
-        # Python's read_text opens with default sharing; on Windows that's tolerant.
-        # For extra safety, read via open with errors=replace.
-        text = session_path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
+    # A locked file raises OSError; the watcher retries rather than treating it as empty.
+    text = session_path.read_text(encoding="utf-8", errors="replace")
 
     lines: list[str] = []
     for raw in text.splitlines():
@@ -74,9 +65,18 @@ def read_fivem_chat_lines(session_path: Path = FIVEM_SESSION_FILE) -> list[str]:
 
 
 def _find_new_lines(previous_lines: list[str], current_lines: list[str]) -> list[str]:
-    """Overlap diff identical to readstorage._find_new_lines - handles log truncation/rotation."""
+    """Return only lines not in the previous snapshot - handles log truncation/rotation."""
     if not previous_lines:
         return current_lines
+    # Normal case: lines were appended. The last line may have been read half-written,
+    # in which case the completed line is returned again.
+    last = len(previous_lines) - 1
+    if (
+        len(current_lines) > last
+        and current_lines[:last] == previous_lines[:last]
+        and current_lines[last].startswith(previous_lines[last])
+    ):
+        return current_lines[last + (current_lines[last] == previous_lines[last]) :]
     anchor = previous_lines[-1]
     max_overlap = min(len(previous_lines), len(current_lines))
     for candidate_pos in range(max_overlap - 1, -1, -1):
@@ -113,12 +113,9 @@ def watch_fivem_chat(
     stop_event: Event | None = None,
     logger: LogFunc | None = None,
 ):
-    """Polling generator that yields new FiveM chat lines as they appear.
-
-    Mirrors filehandler.readstorage.watch_chat signature so the GUI/handler can
-    swap sources with a single branch.
-    """
+    """Polling generator that yields new FiveM chat lines as they appear."""
     previous_lines: list[str] = []
+    initialized = not start_from_end
     last_debug_heartbeat = 0.0
     log = logger or _default_logger
 
@@ -133,7 +130,8 @@ def watch_fivem_chat(
                     log(f"[FiveM] heartbeat: total_lines={len(lines)} last_line={last_line}")
                     last_debug_heartbeat = now
 
-            if not previous_lines and start_from_end:
+            if not initialized:
+                initialized = True
                 if replay_last > 0 and lines:
                     replay_lines = lines[-replay_last:]
                     if debug:

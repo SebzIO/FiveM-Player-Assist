@@ -18,13 +18,12 @@ The C# assistant captures via FiveM's local NUI DevTools (Chrome DevTools Protoc
             return (timestamp ? '['+timestamp+'] ' : '') + text;
           }).filter(Boolean))
 
-This Python module forks that logic so RAGE Player Assist can pull the *exact*
+This Python module forks that logic so FiveM Player Assist can pull the *exact*
 live source without shelling out to GTAWAssistant.exe, while still keeping the
 file-tail (fivem_chat.py) as fallback via %LOCALAPPDATA%/GTAW-Log-Parser-FiveM/current-session.txt.
 
 Dependencies: stdlib + optional `websockets` or `websocket-client`.
-If neither is installed, probe mode still works via HTTP; live tail falls back
-to file-tail with an informative message.
+If neither is installed, the app uses file-tail instead.
 
 Refs:
   - https://github.com/AdvGTAW/GTAW-Log-Parser (FiveM adaptation branch)
@@ -37,8 +36,9 @@ import json
 import time
 import urllib.request
 import urllib.error
-from pathlib import Path
-from typing import Any
+from importlib.util import find_spec
+from threading import Event
+from typing import Any, Callable
 
 # Exact constants from C# source - do not drift
 DEVTOOLS_TARGETS_URL = "http://127.0.0.1:13172/json"
@@ -67,6 +67,10 @@ JS_EXPRESSION = (
     r"return (timestamp ? '[' + timestamp + '] ' : '') + text; "
     r"}).filter(Boolean))"
 )
+
+
+def has_websocket_client() -> bool:
+    return find_spec("websocket") is not None or find_spec("websockets") is not None
 
 
 def probe_fivem_nui(timeout: float = 2.0) -> dict[str, Any]:
@@ -211,6 +215,7 @@ class LiveNuiReader:
             raise OSError("FiveM NUI DevTools unavailable (root UI not found at 127.0.0.1:13172)")
         ws_url = str(root["webSocketDebuggerUrl"])
         ws = self._connect_ws(ws_url)
+        self._ws = ws  # owned from here on, so close() cleans up if the handshake fails
         # CDP handshake: get frame tree then create isolated world
         tree = self._ws_request(ws, "Page.getFrameTree", {})
         frame_tree = tree.get("frameTree") if isinstance(tree, dict) else None
@@ -221,39 +226,19 @@ class LiveNuiReader:
         world = self._ws_request(ws, "Page.createIsolatedWorld", {"frameId": frame_id, "worldName": "gtaw-log-parser-reader", "grantUniveralAccess": True})
         if not isinstance(world, dict) or "executionContextId" not in world:
             raise OSError("GTAW HUD context unavailable (Page.createIsolatedWorld failed)")
-        self._ws = ws
         self._ws_url = ws_url
         self._context_id = int(world["executionContextId"])
 
     def _connect_ws(self, url: str):
-        # Try websocket-client first (sync), then websockets (async-to-sync)
-        last_err = None
-        # Attempt 1: websocket-client (pip install websocket-client)
+        # websocket-client first, then the websockets sync API
         try:
             import websocket as ws_client
-
-            ws = ws_client.create_connection(url, timeout=self.timeout)
-            return ws
-        except ImportError as e:
-            last_err = e
-        except Exception as e:
-            last_err = e
-
-        # Attempt 2: websockets sync API (pip install websockets)
-        try:
+        except ImportError:
             from websockets.sync.client import connect as ws_connect
 
-            ws = ws_connect(url, open_timeout=self.timeout)
-            return ws
-        except ImportError as e:
-            last_err = e
-        except Exception as e:
-            last_err = e
-
-        raise OSError(
-            f"No websocket client available or connect failed: {last_err}. "
-            "Install one of: pip install websocket-client  OR  pip install websockets"
-        )
+            return ws_connect(url, open_timeout=self.timeout)
+        # Chromium rejects DevTools connections that send an Origin header
+        return ws_client.create_connection(url, timeout=self.timeout, suppress_origin=True)
 
     def _ws_request(self, ws, method: str, params: dict[str, Any]) -> dict[str, Any]:
         self._request_id += 1
@@ -326,55 +311,58 @@ class LiveNuiReader:
         return None
 
 
+def _find_overlap(old: list[str], new: list[str]) -> int:
+    for length in range(min(len(old), len(new)), 0, -1):
+        if old[-length:] == new[:length]:
+            return length
+    return 0
+
+
 def watch_fivem_live(
     poll_interval: float = 0.5,
     timeout: float = 2.0,
     debug: bool = False,
+    replay_last: int = 0,
+    stop_event: Event | None = None,
+    logger: Callable[[str], None] | None = None,
 ):
     """Generator that yields new lines directly from live NUI (no file).
 
-    Mirrors fivem_chat.watch_fivem_chat contract but bypasses the file.
-    Falls back to file-tail if websocket deps missing or FiveM not running.
+    Takes the same arguments as fivem_chat.watch_fivem_chat. While FiveM or the
+    HUD is unavailable it keeps retrying until stop_event is set.
     """
-    import time as _time
-
+    log = logger or print
+    stop = stop_event or Event()
     reader = LiveNuiReader(timeout=timeout)
-    previous: list[str] = []
-
-    def _find_overlap(old: list[str], new: list[str]) -> int:
-        m = min(len(old), len(new))
-        for length in range(m, 0, -1):
-            if old[-length:] == new[:length]:
-                return length
-        return 0
+    previous: list[str] | None = None  # None until the existing chat has been read
+    connected: bool | None = None
 
     try:
-        while True:
+        while not stop.is_set():
             try:
                 current = reader.get_chat_lines()
-                # Trim blanks
-                current = [l.strip() for l in current if l.strip()]
-                if not previous:
-                    previous = current
-                    if debug and current:
-                        print(f"[LIVE] initialized with {len(current)} lines")
-                    _time.sleep(poll_interval)
-                    continue
-                overlap = _find_overlap(previous, current)
-                new_lines = current[overlap:]
-                if debug and new_lines:
-                    print(f"[LIVE] {len(new_lines)} new")
-                for line in new_lines:
-                    yield line
-                previous = current
-            except Exception as e:
-                if debug:
-                    print(f"[LIVE] {type(e).__name__}: {e}")
+            except Exception as error:
+                if connected is not False:
+                    log(f"Live NUI unavailable, retrying: {error}")
+                connected = False
                 reader.close()
-                # Back off a bit before retrying (HUD reload, FiveM restart)
-                _time.sleep(1.0)
-                previous = []  # reset overlap after disconnect
+                previous = None  # the chat may be rebuilt after a disconnect
+                stop.wait(1.0)
                 continue
-            _time.sleep(poll_interval)
+
+            if not connected:
+                log("Live NUI connected.")
+                connected = True
+
+            if previous is None:
+                new_lines = current[-replay_last:] if replay_last > 0 else []
+                replay_last = 0  # only replay on the first connection
+            else:
+                new_lines = current[_find_overlap(previous, current):]
+            previous = current
+            if debug and new_lines:
+                log(f"[LIVE] {len(new_lines)} new line(s).")
+            yield from new_lines
+            stop.wait(poll_interval)
     finally:
         reader.close()

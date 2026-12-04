@@ -1,6 +1,6 @@
-# RAGE Player Assist
+# FiveM Player Assist
 
-RAGE Player Assist is a Windows desktop companion for monitoring RageMP **and** FiveM GTAW chat feeds and surfacing the lines that matter. v1.1.0 adds cross-compatible FiveM support via GTAW Assistant.
+FiveM Player Assist is a Windows desktop companion for monitoring FiveM GTAW chat and surfacing the lines that matter.
 
 It is built for situations where important chat activity can be easy to miss: private messages, name mentions, staff-related keywords, reports, or any custom pattern you want to track. Instead of watching the game window constantly, you can let the app monitor the feed in real time and alert you when a configured rule matches.
 
@@ -8,29 +8,28 @@ The project is local-first, lightweight in scope, and designed to keep working w
 
 ## What This Project Is
 
-At its core, RAGE Player Assist is a configurable chat watcher:
+At its core, FiveM Player Assist is a configurable chat watcher:
 
-- it reads a RageMP `.storage` file **or** a FiveM GTAW log (via GTAW Assistant) as new lines are written
+- it reads FiveM GTAW chat (via GTAW Assistant's log or the live NUI) as new lines arrive
 - it compares those lines against user-defined detection rules
 - it logs matches and can play sounds when those rules fire
 - it can stay running in the background through the system tray
 
-Chat sources are selectable in the GUI and `app_config.json:chat_source` (`ragemp` | `fivem`):
+There are two ways to read FiveM chat, selectable in the GUI:
 
-- **RAGE MP**: tails the `.storage` JSON `chat_log` ( `filehandler/readstorage.py:37` )
 - **FiveM (GTAW) file-tail**: tails `%LOCALAPPDATA%\GTAW-Log-Parser-FiveM\current-session.txt` written by GTAW Assistant (`filehandler/fivem_chat.py:48`)
-- **FiveM Live NUI** (no file): forks GTAW Assistant's `NuiChatReader` — polls `http://127.0.0.1:13172/json` → `nui://game/ui/root.html` → `https://cfx-nui-client...` → `Runtime.evaluate` on `.chat__messages > li` (`filehandler/fivem_live.py:1`). Requires FiveM + GTAW HUD; `websocket-client` is optional otherwise falls back to file-tail.
+- **FiveM Live NUI** (no file): forks GTAW Assistant's `NuiChatReader` — polls `http://127.0.0.1:13172/json` → `nui://game/ui/root.html` → `https://cfx-nui-client...` → `Runtime.evaluate` on `.chat__messages > li` (`filehandler/fivem_live.py:1`). Requires FiveM + GTAW HUD; Without `websocket-client`, the app uses file-tail.
 
 This makes it useful for staff workflows, moderation workflows, and any playstyle where fast awareness matters more than constantly scanning chat manually.
 
 ## Who It Is For
 
-RAGE Player Assist is most useful for:
+FiveM Player Assist is most useful for:
 
 - server admins and moderators
 - staff members watching private messages or reports
 - players who want audible alerts for direct mentions
-- anyone who needs custom monitoring on top of RageMP chat output
+- anyone who needs custom monitoring on top of FiveM chat output
 
 If you already know exactly which chat events you care about, this app is meant to let you encode those events into rules and stop depending on constant manual attention.
 
@@ -38,8 +37,8 @@ If you already know exactly which chat events you care about, this app is meant 
 
 The current app includes:
 
-- real-time monitoring of a RageMP `.storage` file **and** FiveM GTAW logs (v1.1.0)
-- chat-source selector (RAGE MP vs FiveM GTAW) with Live NUI vs file-tail toggle
+- real-time monitoring of FiveM GTAW chat
+- Live NUI vs file-tail toggle
 - detection rules using `contains`, `mention`, and `regex`
 - per-rule sound files
 - per-rule cooldowns
@@ -95,10 +94,10 @@ If you choose the portable package, download the Windows zip from the repository
 
 After extracting it, keep these together in the same folder:
 
-- `RAGE Player Assist.exe`
+- `FiveM Player Assist.exe`
 - `_internal/`
 
-Then launch `RAGE Player Assist.exe`.
+Then launch `FiveM Player Assist.exe`.
 
 Because the executable is currently unsigned, Windows SmartScreen may show a warning before first launch. That is expected for unsigned desktop applications distributed outside the Microsoft Store. If you are downloading the build from this repository’s official Releases page, that warning is about the missing code-signing certificate rather than proof that the app is malicious.
 
@@ -141,12 +140,11 @@ python .\main.py --console --debug --replay-last 25
 
 On first launch:
 
-1. Choose your chat source: **RAGE MP** or **FiveM (GTAW)**.
-2. Pick the log: RAGE `.storage` file (auto-detect available) or FiveM `current-session.txt` (`%LOCALAPPDATA%\GTAW-Log-Parser-FiveM\current-session.txt` auto-detect) — or enable **Live NUI (127.0.0.1:13172)** for direct FiveM DevTools polling (no file needed, fork of GTAW Assistant).
-3. Set your mention name if you plan to use mention-based detections.
-4. Review the default detection rules.
-5. Save your configuration.
-6. Start the watcher.
+1. Pick the FiveM `current-session.txt` log (`%LOCALAPPDATA%\GTAW-Log-Parser-FiveM\current-session.txt`, auto-detect available), or enable **Live NUI (127.0.0.1:13172)** for direct FiveM DevTools polling (no file needed, fork of GTAW Assistant).
+2. Set your mention name if you plan to use mention-based detections.
+3. Review the default detection rules.
+4. Save your configuration.
+5. Start the watcher.
 
 If no config exists yet, the app creates `app_config.json` automatically.
 
@@ -156,8 +154,8 @@ The GUI is the primary interface.
 
 From the main window, you can:
 
-- choose the chat source (RAGE MP / FiveM GTAW) and Live NUI vs file-tail
-- choose the storage file (RAGE) or FiveM session file (auto-detect) 
+- choose Live NUI or file-tail
+- choose the FiveM session file (auto-detect available)
 - define your mention name
 - start and stop the watcher
 - enable debug logging
@@ -175,12 +173,12 @@ If tray support is available and close-to-tray is enabled, closing the window hi
 
 ## Configuration And Data
 
-The main config file is `app_config.json` (`%LOCALAPPDATA%\RAGE Player Assist\app_config.json` when installed, else next to exe).
+The main config file is `app_config.json` (`%LOCALAPPDATA%\FiveM Player Assist\app_config.json` when installed, else next to exe).
 
 It stores:
 
-- `chat_source` (`ragemp` | `fivem`) and `fivem_use_live_nui`
-- the selected storage file path (`storage_path` for RAGE) and FiveM session path (`fivem_session_path`, default `%LOCALAPPDATA%\GTAW-Log-Parser-FiveM\current-session.txt`)
+- `fivem_use_live_nui`
+- the FiveM session path (`fivem_session_path`, default `%LOCALAPPDATA%\GTAW-Log-Parser-FiveM\current-session.txt`)
 - your mention name
 - theme selection (auto-saves on switch)
 - mute settings
@@ -206,46 +204,33 @@ To build locally:
 .\build_exe.ps1
 ```
 
-The packaged application is produced in `dist\RAGE Player Assist\`.
+The packaged application is produced in `dist\FiveM Player Assist\`.
 
 For distribution, the important packaged contents are:
 
-- `dist\RAGE Player Assist\RAGE Player Assist.exe`
-- `dist\RAGE Player Assist\_internal\`
+- `dist\FiveM Player Assist\FiveM Player Assist.exe`
+- `dist\FiveM Player Assist\_internal\`
 
 The extra top-level executable that may appear directly under `dist\` is not the intended release artifact.
 
 ## Releases
 
-The repository includes a GitHub Actions workflow at `.github/workflows/release.yml`.
+Pushing an app change to `main` publishes a new GitHub release automatically (`.github/workflows/release.yml`). The workflow runs the tests, builds the portable zip and `.msi` installer, checks that the app starts, and then publishes. If any step fails, nothing is released.
 
-That workflow is intended to:
-
-- build the Windows package
-- produce a portable zip
-- produce an `.msi` installer
-- upload both to a GitHub release
-
-Typical release flow:
-
-1. Push your changes to `main`.
-2. Create or publish a GitHub release with a version tag.
-3. Let GitHub Actions build and attach the Windows zip.
-
-If needed, the workflow can also be run manually against an existing release tag.
+The last version number goes up by one each time. For a bigger jump, set `SOURCE_APP_VERSION` in `config/app_config.py` before pushing. Documentation-only pushes do not create a release.
 
 ## Project Structure
 
 Important files and folders:
 
 - `main.py`: application entry point
-- `config/`: config loading, defaults, and persistence (`app_config.py:114` now includes FiveM fields)
-- `detections/`: detection and sound logic (`linehandler.py:309` branches RAGE vs FiveM watchers)
-- `filehandler/`: chat/storage watcher logic (`readstorage.py`, `fivem_chat.py:48`, `fivem_live.py:1` fork of GTAW Assistant)
-- `ui/`: desktop UI (`qt_gui.py:53` source selector + first-time setup cross-compat)
+- `config/`: config loading, defaults, and persistence
+- `detections/`: detection and sound logic
+- `filehandler/`: FiveM chat watcher logic (`fivem_chat.py`, and `fivem_live.py`, a fork of GTAW Assistant)
+- `ui/`: desktop UI
 - `sounds/`: bundled alert sounds
 - `build_exe.ps1`: local build script
-- `rage_player_assist.spec`: PyInstaller spec
+- `fivem_player_assist.spec`: PyInstaller spec
 
 ## Technical Notes
 

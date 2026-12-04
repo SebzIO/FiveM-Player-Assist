@@ -1,6 +1,6 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package
-    Name="RAGE Player Assist"
+    Name="FiveM Player Assist"
     Manufacturer="SebzIO"
     Version="__PRODUCT_VERSION__"
     UpgradeCode="68D3BA55-3A5B-4055-B403-C6B6A4DA5F6A"
@@ -8,21 +8,21 @@
     Language="1033"
     InstallerVersion="500">
 
-    <SummaryInformation Description="RAGE Player Assist installer" Manufacturer="SebzIO" />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of RAGE Player Assist is already installed." />
+    <SummaryInformation Description="FiveM Player Assist installer" Manufacturer="SebzIO" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of FiveM Player Assist is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="RAGE Player Assist" />
+      <Directory Id="INSTALLFOLDER" Name="FiveM Player Assist" />
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder">
-      <Directory Id="ApplicationProgramsFolder" Name="RAGE Player Assist" />
+      <Directory Id="ApplicationProgramsFolder" Name="FiveM Player Assist" />
     </StandardDirectory>
 
     <ui:WixUI Id="WixUI_Minimal" />
     <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
 
-    <Feature Id="MainFeature" Title="RAGE Player Assist" Level="1">
+    <Feature Id="MainFeature" Title="FiveM Player Assist" Level="1">
       <ComponentGroupRef Id="AppFiles" />
       <ComponentRef Id="ApplicationShortcut" />
     </Feature>

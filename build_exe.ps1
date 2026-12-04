@@ -36,6 +36,7 @@ $buildMetadata = @{
     version = $buildVersion
     release_tag = $releaseTag
     commit_sha = $commitSha
+    repository = $env:GITHUB_REPOSITORY
     built_at_utc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'")
 }
 $buildMetadata | ConvertTo-Json | Set-Content -Path $buildMetadataPath -Encoding utf8
@@ -53,7 +54,7 @@ if (Test-Path $distDir) {
     try {
         Remove-Item -Recurse -Force $distDir
     } catch {
-        throw "Unable to remove dist folder. Close any running RAGE Player Assist executable from dist and try again. Locked path: $distDir"
+        throw "Unable to remove dist folder. Close any running FiveM Player Assist executable from dist and try again. Locked path: $distDir"
     }
 }
 
@@ -62,4 +63,4 @@ if ($LASTEXITCODE -ne 0) {
     throw "Missing required build dependencies. Install PyInstaller, pygame, and PySide6 into the project .venv before building."
 }
 
-& $python -m PyInstaller --noconfirm "$PSScriptRoot\rage_player_assist.spec"
+& $python -m PyInstaller --noconfirm "$PSScriptRoot\fivem_player_assist.spec"

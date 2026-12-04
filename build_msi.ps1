@@ -19,7 +19,7 @@ if ($releaseTag) {
     }
 }
 
-$packageDir = Join-Path $PSScriptRoot "dist\RAGE Player Assist"
+$packageDir = Join-Path $PSScriptRoot "dist\FiveM Player Assist"
 if (-not (Test-Path $packageDir)) {
     throw "Packaged app folder not found at $packageDir. Run build_exe.ps1 first."
 }
@@ -63,7 +63,7 @@ Set-Content -Path $generatedProductFile -Value $productDefinition -Encoding utf8
 $directories = @{}
 $directories[""] = @{
     Id = "INSTALLFOLDER"
-    Name = "RAGE Player Assist"
+    Name = "FiveM Player Assist"
     Children = New-Object System.Collections.Generic.List[string]
 }
 $components = New-Object System.Collections.Generic.List[hashtable]
@@ -97,7 +97,7 @@ Get-ChildItem -Path $packageDir -Recurse -File | ForEach-Object {
     }
 
     $componentId = New-StableId -Prefix "CMP_" -Value $relativePath
-    $fileId = if ($relativePath -eq "RAGE Player Assist.exe") { "MAINEXEFILE" } else { New-StableId -Prefix "FIL_" -Value $relativePath }
+    $fileId = if ($relativePath -eq "FiveM Player Assist.exe") { "MAINEXEFILE" } else { New-StableId -Prefix "FIL_" -Value $relativePath }
     $directoryId = $directories[$relativeDirectory].Id
     $components.Add(
         @{
@@ -163,9 +163,9 @@ foreach ($component in ($components | Sort-Object ComponentId)) {
 $fileLines.Add('    </ComponentGroup>')
 $fileLines.Add('    <DirectoryRef Id="ApplicationProgramsFolder">')
 $fileLines.Add('      <Component Id="ApplicationShortcut" Guid="*">')
-$fileLines.Add('        <Shortcut Id="ApplicationStartMenuShortcut" Name="RAGE Player Assist" Target="[#MAINEXEFILE]" WorkingDirectory="INSTALLFOLDER" />')
+$fileLines.Add('        <Shortcut Id="ApplicationStartMenuShortcut" Name="FiveM Player Assist" Target="[#MAINEXEFILE]" WorkingDirectory="INSTALLFOLDER" />')
 $fileLines.Add('        <RemoveFolder Id="RemoveApplicationProgramsFolder" Directory="ApplicationProgramsFolder" On="uninstall" />')
-$fileLines.Add('        <RegistryValue Root="HKCU" Key="Software\SebzIO\RAGE Player Assist" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />')
+$fileLines.Add('        <RegistryValue Root="HKCU" Key="Software\SebzIO\FiveM Player Assist" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />')
 $fileLines.Add('      </Component>')
 $fileLines.Add('    </DirectoryRef>')
 $fileLines.Add('  </Fragment>')
@@ -178,7 +178,7 @@ if (Test-Path $outputDir) {
     Remove-Item -Recurse -Force $outputDir
 }
 
-& dotnet build (Join-Path $installerDir "RagePlayerAssist.Setup.wixproj") -c Release -o $outputDir | Out-Host
+& dotnet build (Join-Path $installerDir "FiveMPlayerAssist.Setup.wixproj") -c Release -o $outputDir | Out-Host
 
 $msiPath = Get-ChildItem -Path $outputDir -Filter *.msi | Select-Object -First 1
 if ($null -eq $msiPath) {

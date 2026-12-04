@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>Package</OutputType>
     <InstallerPlatform>x64</InstallerPlatform>
-    <OutputName>RAGE-Player-Assist-Setup</OutputName>
+    <OutputName>FiveM-Player-Assist-Setup</OutputName>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <SuppressIces>ICE60;ICE69</SuppressIces>
   </PropertyGroup>

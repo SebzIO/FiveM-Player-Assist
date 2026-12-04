@@ -32,7 +32,7 @@ exe = EXE(
     analysis.binaries,
     analysis.datas,
     [],
-    name="RAGE Player Assist",
+    name="FiveM Player Assist",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -55,5 +55,5 @@ coll = COLLECT(
     strip=False,
     upx=True,
     upx_exclude=[],
-    name="RAGE Player Assist",
+    name="FiveM Player Assist",
 )

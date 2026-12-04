@@ -1,8 +1,9 @@
-"""Persistent configuration for the RAGE Player Assist app."""
+"""Persistent configuration for the FiveM Player Assist app."""
 from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -37,7 +38,7 @@ def _data_base_dir() -> Path:
     if _is_installed_build():
         local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
         if local_app_data:
-            return Path(local_app_data).resolve() / "RAGE Player Assist"
+            return Path(local_app_data).resolve() / "FiveM Player Assist"
     return _app_base_dir()
 
 
@@ -58,16 +59,9 @@ APP_DIR = _data_base_dir()
 INSTALL_DIR = _app_base_dir()
 RESOURCE_DIR = _resource_base_dir()
 CONFIG_FILE = APP_DIR / "app_config.json"
-DEFAULT_STORAGE_PATH = ""
 DEFAULT_FIVEM_SESSION_PATH = str(Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "GTAW-Log-Parser-FiveM" / "current-session.txt")
-DEFAULT_CHAT_SOURCE = "ragemp"  # "ragemp" | "fivem"
-APP_NAME = "RAGE Player Assist"
+APP_NAME = "FiveM Player Assist"
 SOURCE_APP_VERSION = "1.1.0"
-GITHUB_OWNER = "SebzIO"
-GITHUB_REPO = "AdminAssist"
-GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases"
-GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
-GITHUB_RELEASES_API = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases"
 
 
 def _load_build_metadata() -> dict[str, str]:
@@ -76,8 +70,8 @@ def _load_build_metadata() -> dict[str, str]:
         return {}
 
     try:
-        raw_metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        raw_metadata = json.loads(metadata_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
         return {}
 
     return {str(key): str(value) for key, value in raw_metadata.items() if value not in (None, "")}
@@ -85,6 +79,11 @@ def _load_build_metadata() -> dict[str, str]:
 
 BUILD_METADATA = _load_build_metadata()
 APP_VERSION = BUILD_METADATA.get("version", SOURCE_APP_VERSION)
+# Release builds record the repository they were built from, so updates come from there.
+GITHUB_REPOSITORY = BUILD_METADATA.get("repository", "SebzIO/RAGE-Player-Assist")
+GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPOSITORY}/releases"
+GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/latest"
+GITHUB_RELEASES_API = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases"
 
 
 @dataclass
@@ -114,7 +113,6 @@ class CategoryOverride:
 
 @dataclass
 class AppConfig:
-    storage_path: str = DEFAULT_STORAGE_PATH
     mention_name: str = ""
     global_mute: bool = False
     theme: str = "Latte Light"
@@ -124,7 +122,6 @@ class AppConfig:
     log_directory: str = ""
     log_debug_to_file: bool = False
     # FiveM / GTAW integration
-    chat_source: str = DEFAULT_CHAT_SOURCE  # "ragemp" | "fivem"
     fivem_session_path: str = DEFAULT_FIVEM_SESSION_PATH
     fivem_use_live_nui: bool = False  # if true, pull directly from FiveM NUI WS (127.0.0.1:13172) instead of file-tail
     fivem_live_poll_interval: float = 0.5
@@ -200,22 +197,34 @@ def build_details() -> list[str]:
     return details
 
 
-def _coerce_chat_source(value: object) -> str:
-    raw = str(value or DEFAULT_CHAT_SOURCE).strip().lower()
-    if raw in {"ragemp", "rage", "rage_mp"}:
-        return "ragemp"
-    if raw in {"fivem", "gtaw", "gtaw_fivem"}:
-        return "fivem"
-    return DEFAULT_CHAT_SOURCE
+def _import_legacy_config(config_path: Path) -> None:
+    """Carry settings over from installs made before the app was renamed."""
+    legacy_path = config_path.parent.parent / "RAGE Player Assist" / config_path.name
+    if _is_installed_build() and legacy_path.exists():
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(legacy_path, config_path)
 
 
 def load_config(config_path: Path = CONFIG_FILE) -> AppConfig:
     if not config_path.exists():
-        config = default_config()
-        save_config(config, config_path)
-        return config
+        _import_legacy_config(config_path)
 
-    data = json.loads(config_path.read_text(encoding="utf-8"))
+    if config_path.exists():
+        try:
+            config = parse_config(json.loads(config_path.read_text(encoding="utf-8-sig")))
+        except (ValueError, TypeError, AttributeError):
+            # Keep the unreadable file for recovery and start fresh.
+            os.replace(config_path, config_path.with_suffix(".corrupt.json"))
+            config = default_config()
+    else:
+        config = default_config()
+
+    save_config(config, config_path)
+    return config
+
+
+def parse_config(data: dict) -> AppConfig:
+    """Build a config from JSON data. Raises ValueError, TypeError or AttributeError if it is malformed."""
     detections = [
         DetectionConfig(
             id=item.get("id", uuid4().hex),
@@ -250,8 +259,7 @@ def load_config(config_path: Path = CONFIG_FILE) -> AppConfig:
         # if file exists at default, use it; else leave default
         raw_fivem_path = DEFAULT_FIVEM_SESSION_PATH
 
-    config = AppConfig(
-        storage_path=data.get("storage_path", DEFAULT_STORAGE_PATH),
+    return AppConfig(
         mention_name=data.get("mention_name", ""),
         global_mute=bool(data.get("global_mute", False)),
         theme=str(data.get("theme", "Latte Light")),
@@ -260,21 +268,21 @@ def load_config(config_path: Path = CONFIG_FILE) -> AppConfig:
         file_logging_enabled=bool(data.get("file_logging_enabled", False)),
         log_directory=str(data.get("log_directory", "")),
         log_debug_to_file=bool(data.get("log_debug_to_file", False)),
-        chat_source=_coerce_chat_source(data.get("chat_source", DEFAULT_CHAT_SOURCE)),
         fivem_session_path=str(raw_fivem_path or DEFAULT_FIVEM_SESSION_PATH),
         fivem_use_live_nui=bool(data.get("fivem_use_live_nui", False)),
         fivem_live_poll_interval=max(0.1, min(5.0, float(data.get("fivem_live_poll_interval", 0.5) or 0.5))),
         category_overrides=category_overrides,
-        detections=detections or _default_detections(),
+        detections=detections if "detections" in data else _default_detections(),
     )
-    save_config(config, config_path)
-    return config
 
 
 def save_config(config: AppConfig, config_path: Path = CONFIG_FILE) -> None:
     payload = asdict(config)
     config_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    # Write then swap, so an interrupted save cannot leave a half-written config.
+    temp_path = config_path.with_name(config_path.name + ".tmp")
+    temp_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    os.replace(temp_path, config_path)
 
 
 def _coerce_cooldown(value: object) -> float:

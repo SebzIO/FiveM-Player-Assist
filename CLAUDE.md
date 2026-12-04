@@ -1,6 +1,6 @@
-# RAGE Player Assist
+# FiveM Player Assist
 
-A Windows desktop application that monitors GTA RP (RageMP) in-game chat logs and triggers configurable sound alerts based on detection rules (private messages, name mentions, custom regex patterns).
+A Windows desktop application that monitors GTA RP (FiveM) in-game chat logs and triggers configurable sound alerts based on detection rules (private messages, name mentions, custom regex patterns).
 
 ## Tech Stack
 
@@ -16,18 +16,19 @@ A Windows desktop application that monitors GTA RP (RageMP) in-game chat logs an
 main.py                  # Entry point: CLI (--console) or GUI
 config/app_config.py     # Dataclass-based config, JSON persistence
 detections/linehandler.py # Detection engine, rule matching, sound playback
-filehandler/readstorage.py # .storage file watcher (polling generator)
+filehandler/fivem_chat.py # GTAW Assistant session file watcher (polling generator)
+filehandler/fivem_live.py # Live FiveM NUI DevTools reader
 ui/qt_gui.py             # Primary PySide6 GUI
 sounds/                  # Bundled .wav alert sounds
 build_exe.ps1            # Local build script
-rage_player_assist.spec  # PyInstaller spec
+fivem_player_assist.spec  # PyInstaller spec
 ```
 
 ## Key Patterns
 
 - **Config:** `AppConfig` dataclass saved to `app_config.json` via `load_config()`/`save_config()`. Config auto-saves on load to fill defaults.
 - **Detection rules:** Three types: `contains` (substring), `mention` (word-boundary name match excluding speaker), `regex` (with flags). Each has cooldown, volume, category.
-- **File watching:** `watch_chat()` is a polling generator (0.5s) that reads RageMP's `.storage` JSON file and yields new chat lines via overlap diffing.
+- **File watching:** `watch_fivem_chat()` is a polling generator (0.5s) that reads GTAW Assistant's `current-session.txt` and yields new chat lines via overlap diffing.
 - **Threading:** Watcher runs in a `QThread` (Qt GUI) or daemon `Thread` (Tkinter/console). Uses `threading.Event` for clean shutdown.
 - **Audio fallback:** Tries pygame first, falls back to Windows MCI (`ctypes.windll.winmm`).
 - **Frozen detection:** Uses `sys.frozen` / `sys._MEIPASS` to resolve resource paths in PyInstaller builds.
@@ -47,9 +48,10 @@ powershell ./build_exe.ps1
 
 ## Version
 
-- `APP_VERSION` is defined in `config/app_config.py` (currently "1.0.1")
+- `APP_VERSION` is defined in `config/app_config.py`
 
 ## Notes
 
 - Windows-only (uses `ctypes.windll`, `os.startfile`)
-- No test suite exists
+- Tests: `python -m unittest discover tests`
+- Pushing app changes to `main` publishes a release
