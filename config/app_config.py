@@ -61,7 +61,7 @@ RESOURCE_DIR = _resource_base_dir()
 CONFIG_FILE = APP_DIR / "app_config.json"
 DEFAULT_FIVEM_SESSION_PATH = str(Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "GTAW-Log-Parser-FiveM" / "current-session.txt")
 APP_NAME = "FiveM Player Assist"
-SOURCE_APP_VERSION = "1.1.0"
+SOURCE_APP_VERSION = "1.2.0"
 
 
 def _load_build_metadata() -> dict[str, str]:
