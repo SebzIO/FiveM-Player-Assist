@@ -116,6 +116,7 @@ class AppConfig:
     mention_name: str = ""
     global_mute: bool = False
     theme: str = "Latte Light"
+    language: str = "auto"  # "auto" follows the Windows display language; otherwise a code from ui.i18n.LANGUAGE_NAMES
     close_to_tray_on_close: bool = True
     start_watcher_on_launch: bool = False
     file_logging_enabled: bool = False
@@ -263,6 +264,7 @@ def parse_config(data: dict) -> AppConfig:
         mention_name=data.get("mention_name", ""),
         global_mute=bool(data.get("global_mute", False)),
         theme=str(data.get("theme", "Latte Light")),
+        language=str(data.get("language", "auto") or "auto"),
         close_to_tray_on_close=bool(data.get("close_to_tray_on_close", True)),
         start_watcher_on_launch=bool(data.get("start_watcher_on_launch", False)),
         file_logging_enabled=bool(data.get("file_logging_enabled", False)),

@@ -30,6 +30,7 @@ fivem_player_assist.spec  # PyInstaller spec
 - **Detection rules:** Three types: `contains` (substring), `mention` (word-boundary name match excluding speaker), `regex` (with flags). Each has cooldown, volume, category.
 - **File watching:** `watch_fivem_chat()` is a polling generator (0.5s) that reads GTAW Assistant's `current-session.txt` and yields new chat lines via overlap diffing.
 - **Threading:** Watcher runs in a `QThread` (Qt GUI) or daemon `Thread` (Tkinter/console). Uses `threading.Event` for clean shutdown.
+- **Translations:** UI text goes through `tr("English text", name=value)` from `ui/i18n.py`; catalogs live in `ui/locales/<language>.py` (es, fr, pt_BR, ro, tr) keyed by the English text. `config.language` is `"auto"` (Windows display language) or a code; changing it restarts the app. Add every new `tr()` text to all catalogs: a test fails on any missing or unused entry. Detection engine log lines stay English (the log-file filter matches their prefixes).
 - **Audio fallback:** Tries pygame first, falls back to Windows MCI (`ctypes.windll.winmm`).
 - **Frozen detection:** Uses `sys.frozen` / `sys._MEIPASS` to resolve resource paths in PyInstaller builds.
 

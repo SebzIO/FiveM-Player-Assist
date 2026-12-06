@@ -23,6 +23,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 import config.app_config as app_config
 import detections.linehandler as linehandler
 import filehandler.fivem_live as fivem_live
+import ui.i18n as i18n
 import ui.qt_gui as gui
 
 CONFIG = TMP / "app_config.json"
@@ -38,6 +39,7 @@ APP.setQuitOnLastWindowClosed(False)
 def make_config(**values):
     config = app_config.default_config()
     config.mention_name = "Bob"
+    config.language = "en"  # the tests should not depend on the machine's display language
     config.fivem_session_path = str(SESSION)
     for detection in config.detections:
         detection.cooldown_seconds = 0
@@ -231,6 +233,98 @@ class GuiTests(unittest.TestCase):
         timeout.timeout.connect(lambda: APP.exit(7))
         timeout.start(5000)
         self.assertEqual(APP.exec(), 0)
+
+
+
+def _tr_keys() -> set[str]:
+    """Every literal text passed to tr() in the UI code."""
+    import ast
+
+    keys = set()
+    for path in (Path(gui.__file__), Path(i18n.__file__)):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "tr"
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)
+            ):
+                keys.add(node.args[0].value)
+    return keys
+
+
+class I18nTests(unittest.TestCase):
+    def tearDown(self):
+        i18n.set_language("en")
+
+    def test_every_text_is_translated_in_every_language(self):
+        import re
+
+        keys = _tr_keys() | set(i18n.QT_STANDARD_TEXTS)
+        placeholders = lambda text: sorted(re.findall(r"\{[a-z_]*\}", text))
+        for language, catalog in i18n.CATALOGS.items():
+            if language == "en":
+                continue
+            with self.subTest(language=language):
+                self.assertEqual(sorted(keys - catalog.keys()), [], "missing translations")
+                self.assertEqual(sorted(catalog.keys() - keys), [], "translations no longer used")
+                for key, text in catalog.items():
+                    self.assertEqual(placeholders(key), placeholders(text), key)
+
+    def test_system_locale_maps_to_supported_language(self):
+        self.assertEqual(i18n.language_for_locale("es-MX"), "es")
+        self.assertEqual(i18n.language_for_locale("pt_PT"), "pt-BR")
+        self.assertEqual(i18n.language_for_locale("ro-RO"), "ro")
+        self.assertEqual(i18n.language_for_locale("tr"), "tr")
+        self.assertIsNone(i18n.language_for_locale("de-DE"))
+        self.assertEqual(i18n.resolve_language("fr"), "fr")
+        with mock.patch.object(i18n.QLocale, "system", return_value=i18n.QLocale("de_DE")):
+            self.assertEqual(i18n.resolve_language("auto"), "en")
+        with mock.patch.object(i18n.QLocale, "system", return_value=i18n.QLocale("tr_TR")):
+            self.assertEqual(i18n.resolve_language("auto"), "tr")
+
+    def test_window_builds_in_every_language(self):
+        SESSION.write_text("[12:00:00] x\n")
+        for language in i18n.LANGUAGE_NAMES:
+            with self.subTest(language=language):
+                save_config(make_config(language=language, close_to_tray_on_close=False), CONFIG)
+                window = gui.PlayerAssistWindow()
+                try:
+                    self.assertEqual(i18n.current_language(), language)
+                    expected = i18n.CATALOGS[language].get("Start", "Start")
+                    self.assertEqual(window.start_button.text(), expected)
+                    window._populate_detection_list()
+                    window.open_test_line_dialog = lambda: None
+                    gui.TestLineDialog(window.config, window)._run_test()
+                finally:
+                    window._closing_for_exit = True
+                    window.close()
+
+    def test_qt_buttons_follow_the_language(self):
+        from PySide6.QtWidgets import QDialogButtonBox
+
+        i18n.install(APP, "es")
+        box = QDialogButtonBox(QDialogButtonBox.Cancel)
+        self.assertEqual(box.button(QDialogButtonBox.Cancel).text(), "Cancelar")
+
+    def test_settings_saves_language_and_offers_restart(self):
+        save_config(make_config(close_to_tray_on_close=False), CONFIG)
+        window = gui.PlayerAssistWindow()
+        self.addCleanup(window.close)
+        window._closing_for_exit = True
+
+        def choose_french(dialog):
+            dialog.language_combo.setCurrentIndex(dialog.language_combo.findData("fr"))
+            return gui.QDialog.Accepted
+
+        with mock.patch.object(gui.SettingsDialog, "exec", choose_french), mock.patch.object(
+            QMessageBox, "question", return_value=QMessageBox.No
+        ) as question:
+            window.open_settings_dialog()
+        self.assertEqual(load_config(CONFIG).language, "fr")
+        question.assert_called_once()
 
 
 if __name__ == "__main__":

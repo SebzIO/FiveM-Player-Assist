@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from PySide6.QtCore import QSignalBlocker, Qt, QThread, Signal
+from PySide6.QtCore import QProcess, QSignalBlocker, Qt, QThread, Signal
 from PySide6.QtGui import QAction, QBrush, QCloseEvent, QColor, QFont, QIcon, QPainter, QPen, QPixmap, QTextCursor
 from PySide6.QtWidgets import (
     QApplication,
@@ -71,6 +71,8 @@ from config.app_config import (
     save_config,
 )
 from detections.linehandler import explain_detection_match, get_matching_detections, main as run_line_handler, play_sound_file
+from ui import i18n
+from ui.i18n import tr
 
 
 THEMES: dict[str, dict[str, str]] = {
@@ -321,7 +323,7 @@ class WatcherThread(QThread):
                 logger=self.log_message.emit,
                 stop_event=self.stop_event,
             )
-            self.log_message.emit("Watcher stopped.")
+            self.log_message.emit(tr("Watcher stopped."))
         except Exception as error:
             self.watcher_failed.emit(str(error))
 
@@ -384,13 +386,13 @@ class UpdateCheckThread(QThread):
             with urllib.request.urlopen(request, timeout=10) as response:
                 payload = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
-            self.update_failed.emit(f"GitHub returned HTTP {error.code} while checking for updates.")
+            self.update_failed.emit(tr("GitHub returned HTTP {code} while checking for updates.", code=error.code))
             return
         except urllib.error.URLError as error:
-            self.update_failed.emit(f"Could not reach GitHub: {error.reason}")
+            self.update_failed.emit(tr("Could not reach GitHub: {reason}", reason=error.reason))
             return
         except (TimeoutError, json.JSONDecodeError) as error:
-            self.update_failed.emit(f"Could not read release information: {error}")
+            self.update_failed.emit(tr("Could not read release information: {error}", error=error))
             return
 
         latest_tag = str(payload.get("tag_name", "")).strip()
@@ -475,7 +477,7 @@ class UpdateDownloadThread(QThread):
                                 target_path.unlink(missing_ok=True)
                             except OSError:
                                 pass
-                            self.download_failed.emit("Update download was cancelled.")
+                            self.download_failed.emit(tr("Update download was cancelled."))
                             return
                         chunk = response.read(1024 * 256)
                         if not chunk:
@@ -484,13 +486,13 @@ class UpdateDownloadThread(QThread):
                         bytes_read += len(chunk)
                         self.download_progress.emit(bytes_read, total_bytes)
         except urllib.error.HTTPError as error:
-            self.download_failed.emit(f"GitHub returned HTTP {error.code} while downloading the installer.")
+            self.download_failed.emit(tr("GitHub returned HTTP {code} while downloading the installer.", code=error.code))
             return
         except urllib.error.URLError as error:
-            self.download_failed.emit(f"Could not download the installer: {error.reason}")
+            self.download_failed.emit(tr("Could not download the installer: {reason}", reason=error.reason))
             return
         except OSError as error:
-            self.download_failed.emit(f"Could not save the installer: {error}")
+            self.download_failed.emit(tr("Could not save the installer: {error}", error=error))
             return
 
         self.download_ready.emit(str(target_path))
@@ -512,13 +514,13 @@ class ReleaseNotesThread(QThread):
             with urllib.request.urlopen(request, timeout=12) as response:
                 payload = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
-            self.release_notes_failed.emit(f"GitHub returned HTTP {error.code} while loading release notes.")
+            self.release_notes_failed.emit(tr("GitHub returned HTTP {code} while loading release notes.", code=error.code))
             return
         except urllib.error.URLError as error:
-            self.release_notes_failed.emit(f"Could not reach GitHub: {error.reason}")
+            self.release_notes_failed.emit(tr("Could not reach GitHub: {reason}", reason=error.reason))
             return
         except (TimeoutError, json.JSONDecodeError) as error:
-            self.release_notes_failed.emit(f"Could not read release notes: {error}")
+            self.release_notes_failed.emit(tr("Could not read release notes: {error}", error=error))
             return
 
         releases: list[dict[str, str]] = []
@@ -562,51 +564,57 @@ def _make_sound_path(filename: str) -> str:
     return str(RESOURCE_DIR / "sounds" / filename)
 
 
+def _rule_type_label(rule_type: str) -> str:
+    """Display name of a rule type; the config keeps the English value."""
+    labels = {"contains": tr("contains"), "mention": tr("mention"), "regex": tr("regex")}
+    return labels.get(rule_type, rule_type)
+
+
 def _detection_template_definitions() -> list[dict[str, str | float]]:
     return [
         {
-            "label": "Private Message",
-            "name": "Private Message",
+            "label": tr("Private Message"),
+            "name": tr("Private Message"),
             "category": "Messages",
             "rule_type": "contains",
             "pattern": "(( pm from (",
             "sound_path": _make_sound_path("incomingpm.wav"),
-            "log_message": "PM detected line",
+            "log_message": tr("PM detected line"),
             "cooldown_seconds": 2.0,
-            "description": "Alerts when an incoming private message line appears.",
+            "description": tr("Alerts when an incoming private message line appears."),
         },
         {
-            "label": "Mention",
-            "name": "Mention",
+            "label": tr("Mention"),
+            "name": tr("Mention"),
             "category": "Messages",
             "rule_type": "mention",
             "pattern": "",
             "sound_path": _make_sound_path("mentioned.wav"),
-            "log_message": "Mention detected line",
+            "log_message": tr("Mention detected line"),
             "cooldown_seconds": 2.0,
-            "description": "Alerts when your configured mention name appears in a chat message.",
+            "description": tr("Alerts when your configured mention name appears in a chat message."),
         },
         {
-            "label": "Keyword Watch",
-            "name": "Keyword Watch",
+            "label": tr("Keyword Watch"),
+            "name": tr("Keyword Watch"),
             "category": "General",
             "rule_type": "contains",
             "pattern": "keyword here",
             "sound_path": "",
-            "log_message": "Keyword detected",
+            "log_message": tr("Keyword detected"),
             "cooldown_seconds": 1.0,
-            "description": "A generic contains rule you can adapt to server-specific phrases or names.",
+            "description": tr("A generic contains rule you can adapt to server-specific phrases or names."),
         },
         {
-            "label": "Regex Pattern",
-            "name": "Regex Pattern",
+            "label": tr("Regex Pattern"),
+            "name": tr("Regex Pattern"),
             "category": "Advanced",
             "rule_type": "regex",
             "pattern": r"\bexample\b",
             "sound_path": "",
-            "log_message": "Regex pattern detected",
+            "log_message": tr("Regex pattern detected"),
             "cooldown_seconds": 1.0,
-            "description": "A starter regex rule for power users who need more precise matching.",
+            "description": tr("A starter regex rule for power users who need more precise matching."),
         },
     ]
 
@@ -635,7 +643,7 @@ class DetectionTemplateDialog(QDialog):
         self._templates = _detection_template_definitions()
         self._selected_template: dict[str, str | float] | None = None
 
-        self.setWindowTitle("Detection Templates")
+        self.setWindowTitle(tr("Detection Templates"))
         self.resize(760, 480)
         self.setMinimumSize(680, 420)
 
@@ -643,9 +651,9 @@ class DetectionTemplateDialog(QDialog):
         layout.setContentsMargins(18, 18, 18, 18)
         layout.setSpacing(14)
 
-        title = QLabel("Choose a Detection Template")
+        title = QLabel(tr("Choose a Detection Template"))
         title.setObjectName("dialogTitleLabel")
-        subtitle = QLabel("Start from a common rule and then fine-tune it in the editor.")
+        subtitle = QLabel(tr("Start from a common rule and then fine-tune it in the editor."))
         subtitle.setObjectName("dialogSubtitleLabel")
         subtitle.setWordWrap(True)
         layout.addWidget(title)
@@ -664,7 +672,7 @@ class DetectionTemplateDialog(QDialog):
         detail_layout.setContentsMargins(12, 8, 12, 8)
         detail_layout.setHorizontalSpacing(12)
         detail_layout.setVerticalSpacing(10)
-        self.template_name_value = QLabel("Select a template")
+        self.template_name_value = QLabel(tr("Select a template"))
         self.template_name_value.setObjectName("overviewValueBold")
         self.template_category_value = QLabel("-")
         self.template_type_value = QLabel("-")
@@ -672,12 +680,12 @@ class DetectionTemplateDialog(QDialog):
         self.template_sound_value = QLabel("-")
         self.template_description_value = QLabel("-")
         self.template_description_value.setWordWrap(True)
-        detail_layout.addRow("Name", self.template_name_value)
-        detail_layout.addRow("Category", self.template_category_value)
-        detail_layout.addRow("Type", self.template_type_value)
-        detail_layout.addRow("Pattern", self.template_pattern_value)
-        detail_layout.addRow("Sound", self.template_sound_value)
-        detail_layout.addRow("Purpose", self.template_description_value)
+        detail_layout.addRow(tr("Name"), self.template_name_value)
+        detail_layout.addRow(tr("Category"), self.template_category_value)
+        detail_layout.addRow(tr("Type"), self.template_type_value)
+        detail_layout.addRow(tr("Pattern"), self.template_pattern_value)
+        detail_layout.addRow(tr("Sound"), self.template_sound_value)
+        detail_layout.addRow(tr("Purpose"), self.template_description_value)
         body.addWidget(detail_panel)
         body.setSizes([260, 420])
 
@@ -685,7 +693,7 @@ class DetectionTemplateDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
-        buttons.button(QDialogButtonBox.Ok).setText("Use Template")
+        buttons.button(QDialogButtonBox.Ok).setText(tr("Use Template"))
 
         for template in self._templates:
             self.template_list.addItem(str(template["label"]))
@@ -701,8 +709,8 @@ class DetectionTemplateDialog(QDialog):
         self._selected_template = template
         self.template_name_value.setText(str(template["name"]))
         self.template_category_value.setText(str(template["category"]))
-        self.template_type_value.setText(str(template["rule_type"]))
-        pattern = str(template["pattern"]) or "(Uses your configured mention name)"
+        self.template_type_value.setText(_rule_type_label(str(template["rule_type"])))
+        pattern = str(template["pattern"]) or tr("(Uses your configured mention name)")
         self.template_pattern_value.setText(pattern)
         self.template_sound_value.setText(Path(str(template["sound_path"])).name)
         self.template_description_value.setText(str(template["description"]))
@@ -719,7 +727,7 @@ class DetectionEditorDialog(QDialog):
         self.original_id = detection.id
         self.config = config
         self.log_callback = log_callback
-        self.setWindowTitle("Edit Detection")
+        self.setWindowTitle(tr("Edit Detection"))
         self.resize(720, 520)
         self.setMinimumSize(640, 460)
 
@@ -733,37 +741,38 @@ class DetectionEditorDialog(QDialog):
         layout.addLayout(form)
 
         self.name_edit = QLineEdit(detection.name)
-        self.name_edit.setToolTip("Human-friendly name for this detection rule.")
+        self.name_edit.setToolTip(tr("Human-friendly name for this detection rule."))
         self.category_edit = QLineEdit(detection.category)
-        self.category_edit.setToolTip("Category used for grouping, filtering, and category-wide audio overrides.")
+        self.category_edit.setToolTip(tr("Category used for grouping, filtering, and category-wide audio overrides."))
         self.type_combo = QComboBox()
-        self.type_combo.addItems(["contains", "mention", "regex"])
-        self.type_combo.setCurrentText(detection.rule_type)
-        self.type_combo.currentTextChanged.connect(self._refresh_pattern_state)
-        self.type_combo.setToolTip("Choose how this rule matches chat lines.")
+        for rule_type in ("contains", "mention", "regex"):
+            self.type_combo.addItem(_rule_type_label(rule_type), rule_type)
+        self.type_combo.setCurrentIndex(max(0, self.type_combo.findData(detection.rule_type)))
+        self.type_combo.currentIndexChanged.connect(self._refresh_pattern_state)
+        self.type_combo.setToolTip(tr("Choose how this rule matches chat lines."))
         self.pattern_edit = QLineEdit(detection.pattern)
-        self.pattern_edit.setToolTip("Text or regex pattern to match. Mention rules use your mention name instead.")
+        self.pattern_edit.setToolTip(tr("Text or regex pattern to match. Mention rules use your mention name instead."))
         self.sound_edit = QLineEdit(detection.sound_path)
-        self.sound_edit.setToolTip("Sound file to play when this rule matches. Leave blank for no sound.")
+        self.sound_edit.setToolTip(tr("Sound file to play when this rule matches. Leave blank for no sound."))
         self.log_label_edit = QLineEdit(detection.log_message)
-        self.log_label_edit.setToolTip("Prefix shown in the activity log when this rule fires.")
+        self.log_label_edit.setToolTip(tr("Prefix shown in the activity log when this rule fires."))
         self.cooldown_spin = QDoubleSpinBox()
         self.cooldown_spin.setRange(0.0, 9999.0)
         self.cooldown_spin.setDecimals(1)
         self.cooldown_spin.setSingleStep(0.5)
         self.cooldown_spin.setValue(detection.cooldown_seconds)
-        self.cooldown_spin.setToolTip("Minimum time before this same rule can fire again.")
+        self.cooldown_spin.setToolTip(tr("Minimum time before this same rule can fire again."))
 
         sound_widget = QWidget()
         sound_row = QHBoxLayout(sound_widget)
         sound_row.setContentsMargins(0, 0, 0, 0)
         sound_row.setSpacing(8)
         sound_row.addWidget(self.sound_edit, 1)
-        browse_button = QPushButton("Browse")
+        browse_button = QPushButton(tr("Browse"))
         browse_button.clicked.connect(self._browse_sound)
-        clear_button = QPushButton("Clear")
+        clear_button = QPushButton(tr("Clear"))
         clear_button.clicked.connect(lambda: self.sound_edit.setText(""))
-        test_button = QPushButton("Test Sound")
+        test_button = QPushButton(tr("Test Sound"))
         test_button.clicked.connect(self._test_sound)
         sound_row.addWidget(browse_button)
         sound_row.addWidget(clear_button)
@@ -777,12 +786,12 @@ class DetectionEditorDialog(QDialog):
         self.volume_slider.setRange(0, 100)
         self.volume_slider.setValue(detection.volume_percent)
         self.volume_slider.valueChanged.connect(self._sync_volume_spin)
-        self.volume_slider.setToolTip("Per-rule sound volume. Category overrides can replace this.")
+        self.volume_slider.setToolTip(tr("Per-rule sound volume. Category overrides can replace this."))
         self.volume_spin = QSpinBox()
         self.volume_spin.setRange(0, 100)
         self.volume_spin.setValue(detection.volume_percent)
         self.volume_spin.valueChanged.connect(self._sync_volume_slider)
-        self.volume_spin.setToolTip("Per-rule sound volume as a percentage.")
+        self.volume_spin.setToolTip(tr("Per-rule sound volume as a percentage."))
         volume_row.addWidget(self.volume_slider, 1)
         volume_row.addWidget(self.volume_spin)
         volume_row.addWidget(QLabel("%"))
@@ -791,33 +800,33 @@ class DetectionEditorDialog(QDialog):
         regex_row = QHBoxLayout(regex_widget)
         regex_row.setContentsMargins(0, 0, 0, 0)
         regex_row.setSpacing(12)
-        self.regex_case_checkbox = QCheckBox("Case-sensitive")
+        self.regex_case_checkbox = QCheckBox(tr("Case-sensitive"))
         self.regex_case_checkbox.setChecked(detection.regex_case_sensitive)
-        self.regex_case_checkbox.setToolTip("Regex only. Match letter case exactly.")
-        self.regex_multiline_checkbox = QCheckBox("Multiline")
+        self.regex_case_checkbox.setToolTip(tr("Regex only. Match letter case exactly."))
+        self.regex_multiline_checkbox = QCheckBox(tr("Multiline"))
         self.regex_multiline_checkbox.setChecked(detection.regex_multiline)
-        self.regex_multiline_checkbox.setToolTip("Regex only. Make ^ and $ work per line.")
-        self.regex_dotall_checkbox = QCheckBox("Dotall")
+        self.regex_multiline_checkbox.setToolTip(tr("Regex only. Make ^ and $ work per line."))
+        self.regex_dotall_checkbox = QCheckBox(tr("Dotall"))
         self.regex_dotall_checkbox.setChecked(detection.regex_dotall)
-        self.regex_dotall_checkbox.setToolTip("Regex only. Allow . to match newline characters.")
+        self.regex_dotall_checkbox.setToolTip(tr("Regex only. Allow . to match newline characters."))
         regex_row.addWidget(self.regex_case_checkbox)
         regex_row.addWidget(self.regex_multiline_checkbox)
         regex_row.addWidget(self.regex_dotall_checkbox)
         regex_row.addStretch(1)
 
-        self.enabled_checkbox = QCheckBox("Enabled")
+        self.enabled_checkbox = QCheckBox(tr("Enabled"))
         self.enabled_checkbox.setChecked(detection.enabled)
-        self.enabled_checkbox.setToolTip("Disable this rule without deleting it.")
+        self.enabled_checkbox.setToolTip(tr("Disable this rule without deleting it."))
 
-        form.addRow("Name", self.name_edit)
-        form.addRow("Category", self.category_edit)
-        form.addRow("Type", self.type_combo)
-        form.addRow("Pattern", self.pattern_edit)
-        form.addRow("Sound file", sound_widget)
-        form.addRow("Log label", self.log_label_edit)
-        form.addRow("Cooldown (s)", self.cooldown_spin)
-        form.addRow("Volume", volume_widget)
-        form.addRow("Regex options", regex_widget)
+        form.addRow(tr("Name"), self.name_edit)
+        form.addRow(tr("Category"), self.category_edit)
+        form.addRow(tr("Type"), self.type_combo)
+        form.addRow(tr("Pattern"), self.pattern_edit)
+        form.addRow(tr("Sound file"), sound_widget)
+        form.addRow(tr("Log label"), self.log_label_edit)
+        form.addRow(tr("Cooldown (s)"), self.cooldown_spin)
+        form.addRow(tr("Volume"), volume_widget)
+        form.addRow(tr("Regex options"), regex_widget)
         form.addRow("", self.enabled_checkbox)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
@@ -826,8 +835,8 @@ class DetectionEditorDialog(QDialog):
         layout.addWidget(buttons)
         self._refresh_pattern_state()
 
-    def _refresh_pattern_state(self) -> None:
-        rule_type = self.type_combo.currentText()
+    def _refresh_pattern_state(self, *_args) -> None:
+        rule_type = self.type_combo.currentData()
         self.pattern_edit.setEnabled(rule_type != "mention")
         regex_enabled = rule_type == "regex"
         self.regex_case_checkbox.setEnabled(regex_enabled)
@@ -850,9 +859,9 @@ class DetectionEditorDialog(QDialog):
 
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Select Alert Sound",
+            tr("Select Alert Sound"),
             str(initial_directory),
-            "Audio files (*.wav *.mp3);;All files (*.*)",
+            tr("Audio files (*.wav *.mp3)") + ";;" + tr("All files (*.*)"),
         )
         if path:
             self.sound_edit.setText(path)
@@ -867,13 +876,13 @@ class DetectionEditorDialog(QDialog):
     def _test_sound(self) -> None:
         sound_path = self.sound_edit.text().strip()
         if not sound_path:
-            self.log_callback("No sound file selected for this detection.")
+            self.log_callback(tr("No sound file selected for this detection."))
             return
         if not Path(sound_path).exists():
-            self.log_callback(f"Selected sound file does not exist: {sound_path}")
+            self.log_callback(tr("Selected sound file does not exist: {path}", path=sound_path))
             return
         volume_percent, muted = self._effective_audio()
-        self.log_callback(f"Testing sound: {sound_path}")
+        self.log_callback(tr("Testing sound: {path}", path=sound_path))
         play_sound_file(sound_path, logger=self.log_callback, volume_percent=volume_percent, muted=muted)
 
     def accept(self) -> None:
@@ -882,18 +891,18 @@ class DetectionEditorDialog(QDialog):
             super().accept()
 
     def _show_invalid(self, message: str) -> None:
-        QMessageBox.warning(self, "Invalid Detection", message)
+        QMessageBox.warning(self, tr("Invalid Detection"), message)
 
     def get_detection(self) -> DetectionConfig | None:
-        name = self.name_edit.text().strip() or "Unnamed Detection"
+        name = self.name_edit.text().strip() or tr("Unnamed Detection")
         category = self.category_edit.text().strip() or "General"
-        rule_type = self.type_combo.currentText()
+        rule_type = self.type_combo.currentData()
         pattern = self.pattern_edit.text().strip()
         sound_path = self.sound_edit.text().strip()
         log_message = self.log_label_edit.text().strip()
 
         if rule_type != "mention" and not pattern:
-            self._show_invalid("Pattern cannot be empty for non-mention detections.")
+            self._show_invalid(tr("Pattern cannot be empty for non-mention detections."))
             return None
         if rule_type == "regex":
             flags = 0
@@ -906,10 +915,10 @@ class DetectionEditorDialog(QDialog):
             try:
                 re.compile(pattern, flags)
             except re.error as error:
-                self._show_invalid(f"Invalid regex pattern: {error}")
+                self._show_invalid(tr("Invalid regex pattern: {error}", error=error))
                 return None
         if sound_path and not Path(sound_path).exists():
-            self._show_invalid(f"Selected sound file does not exist: {sound_path}")
+            self._show_invalid(tr("Selected sound file does not exist: {path}", path=sound_path))
             return None
 
         return DetectionConfig(
@@ -934,7 +943,7 @@ class CategoryOverridesDialog(QDialog):
         super().__init__(parent)
         self.config = config
         self._loading = False
-        self.setWindowTitle("Category Audio Overrides")
+        self.setWindowTitle(tr("Category Audio Overrides"))
         self.resize(520, 280)
         self.setMinimumSize(460, 240)
 
@@ -949,13 +958,13 @@ class CategoryOverridesDialog(QDialog):
 
         self.category_combo = QComboBox()
         self.category_combo.currentTextChanged.connect(self._load_editor)
-        self.category_combo.setToolTip("Choose which category to override.")
-        self.muted_checkbox = QCheckBox("Mute category")
+        self.category_combo.setToolTip(tr("Choose which category to override."))
+        self.muted_checkbox = QCheckBox(tr("Mute category"))
         self.muted_checkbox.toggled.connect(self._store_editor)
-        self.muted_checkbox.setToolTip("Mute all sounds for this category, even if matching rules have sounds.")
-        self.use_volume_checkbox = QCheckBox("Override volume")
+        self.muted_checkbox.setToolTip(tr("Mute all sounds for this category, even if matching rules have sounds."))
+        self.use_volume_checkbox = QCheckBox(tr("Override volume"))
         self.use_volume_checkbox.toggled.connect(self._store_editor)
-        self.use_volume_checkbox.setToolTip("Use one shared volume for all rules in this category.")
+        self.use_volume_checkbox.setToolTip(tr("Use one shared volume for all rules in this category."))
 
         volume_widget = QWidget()
         volume_row = QHBoxLayout(volume_widget)
@@ -964,20 +973,20 @@ class CategoryOverridesDialog(QDialog):
         self.volume_slider = QSlider(Qt.Horizontal)
         self.volume_slider.setRange(0, 100)
         self.volume_slider.valueChanged.connect(self._sync_volume_spin)
-        self.volume_slider.setToolTip("Shared category volume override.")
+        self.volume_slider.setToolTip(tr("Shared category volume override."))
         self.volume_spin = QSpinBox()
         self.volume_spin.setRange(0, 100)
         self.volume_spin.valueChanged.connect(self._sync_volume_slider)
         self.volume_spin.valueChanged.connect(lambda _value: self._store_editor())
-        self.volume_spin.setToolTip("Shared category volume override as a percentage.")
+        self.volume_spin.setToolTip(tr("Shared category volume override as a percentage."))
         volume_row.addWidget(self.volume_slider, 1)
         volume_row.addWidget(self.volume_spin)
         volume_row.addWidget(QLabel("%"))
 
-        form.addRow("Category", self.category_combo)
+        form.addRow(tr("Category"), self.category_combo)
         form.addRow("", self.muted_checkbox)
         form.addRow("", self.use_volume_checkbox)
-        form.addRow("Volume", volume_widget)
+        form.addRow(tr("Volume"), volume_widget)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         buttons.rejected.connect(self.reject)
@@ -1044,7 +1053,7 @@ class TestLineDialog(QDialog):
     def __init__(self, config: AppConfig, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.config = config
-        self.setWindowTitle("Test Detection Line")
+        self.setWindowTitle(tr("Test Detection Line"))
         self.resize(760, 520)
         self.setMinimumSize(680, 460)
 
@@ -1053,7 +1062,7 @@ class TestLineDialog(QDialog):
         layout.setSpacing(14)
 
         instructions = QLabel(
-            "Paste a raw chat line below to see which rules would match and why. No sounds will play."
+            tr("Paste a raw chat line below to see which rules would match and why. No sounds will play.")
         )
         instructions.setWordWrap(True)
         layout.addWidget(instructions)
@@ -1063,9 +1072,9 @@ class TestLineDialog(QDialog):
         layout.addWidget(self.line_input, 1)
 
         button_row = QHBoxLayout()
-        self.test_button = QPushButton("Test Line")
+        self.test_button = QPushButton(tr("Test Line"))
         self.test_button.clicked.connect(self._run_test)
-        clear_button = QPushButton("Clear")
+        clear_button = QPushButton(tr("Clear"))
         clear_button.clicked.connect(self.line_input.clear)
         button_row.addWidget(self.test_button)
         button_row.addWidget(clear_button)
@@ -1086,12 +1095,12 @@ class TestLineDialog(QDialog):
         line = self.line_input.toPlainText().strip()
         self.results_output.clear()
         if not line:
-            self.results_output.setPlainText("Enter a line to test.")
+            self.results_output.setPlainText(tr("Enter a line to test."))
             return
 
         matches = get_matching_detections(line, self.config)
         result_lines = [
-            f"Matched {len(matches)} of {len(self.config.detections)} detection(s).",
+            tr("Matched {matched} of {total} detection(s).", matched=len(matches), total=len(self.config.detections)),
             "",
         ]
 
@@ -1107,23 +1116,23 @@ class TestLineDialog(QDialog):
                 if category_override and category_override.use_volume_override
                 else detection.volume_percent
             )
-            result_lines.append(f"[{'MATCH' if matched else 'MISS'}] {detection.name}")
-            result_lines.append(f"Name: {detection.name}")
-            result_lines.append(f"Category: {detection.category}")
-            result_lines.append(f"Type: {detection.rule_type}")
-            result_lines.append(f"Reason: {reason}")
-            result_lines.append(f"Sound: {Path(detection.sound_path).name if detection.sound_path else 'None'}")
-            result_lines.append(f"Effective audio: {'Muted' if effective_muted else f'{effective_volume}%'}")
-            result_lines.append(f"Enabled: {'Yes' if detection.enabled else 'No'}")
+            result_lines.append(f"[{tr('MATCH') if matched else tr('MISS')}] {detection.name}")
+            result_lines.append(tr("Name: {value}", value=detection.name))
+            result_lines.append(tr("Category: {value}", value=detection.category))
+            result_lines.append(tr("Type: {value}", value=_rule_type_label(detection.rule_type)))
+            result_lines.append(tr("Reason: {value}", value=reason))
+            result_lines.append(tr("Sound: {value}", value=Path(detection.sound_path).name if detection.sound_path else tr("None")))
+            result_lines.append(tr("Effective audio: {value}", value=tr("Muted") if effective_muted else f"{effective_volume}%"))
+            result_lines.append(tr("Enabled: {value}", value=tr("Yes") if detection.enabled else tr("No")))
             if detection.rule_type == "regex":
                 flags = []
                 if detection.regex_case_sensitive:
-                    flags.append("case-sensitive")
+                    flags.append(tr("case-sensitive"))
                 if detection.regex_multiline:
-                    flags.append("multiline")
+                    flags.append(tr("multiline"))
                 if detection.regex_dotall:
-                    flags.append("dotall")
-                result_lines.append(f"Regex flags: {', '.join(flags) if flags else 'default'}")
+                    flags.append(tr("dotall"))
+                result_lines.append(tr("Regex flags: {value}", value=", ".join(flags) if flags else tr("default")))
             result_lines.append("")
 
         self.results_output.setPlainText("\n".join(result_lines).rstrip())
@@ -1133,40 +1142,54 @@ class SettingsDialog(QDialog):
     def __init__(self, config: AppConfig, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.config = config
-        self.setWindowTitle("App Settings")
-        self.resize(640, 420)
-        self.setMinimumSize(560, 360)
+        self.setWindowTitle(tr("App Settings"))
+        self.setMinimumWidth(600)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 22, 22, 22)
         layout.setSpacing(18)
 
-        title = QLabel("Application Settings")
+        title = QLabel(tr("Application Settings"))
         title.setObjectName("dialogTitleLabel")
         layout.addWidget(title)
 
-        subtitle = QLabel("Control window behavior, startup options, and file logging for the assistant.")
+        subtitle = QLabel(tr("Control window behavior, startup options, and file logging for the assistant."))
         subtitle.setObjectName("dialogSubtitleLabel")
         subtitle.setWordWrap(True)
         layout.addWidget(subtitle)
 
-        behavior_group = QGroupBox("Window Behavior")
+        language_group = QGroupBox(tr("Language"))
+        language_layout = QFormLayout(language_group)
+        language_layout.setContentsMargins(16, 16, 16, 16)
+        language_layout.setHorizontalSpacing(14)
+        layout.addWidget(language_group)
+
+        self.language_combo = QComboBox()
+        system_language = i18n.LANGUAGE_NAMES[i18n.detect_system_language()]
+        self.language_combo.addItem(tr("Automatic (Windows language: {language})", language=system_language), i18n.AUTO)
+        for code, name in i18n.LANGUAGE_NAMES.items():
+            self.language_combo.addItem(name, code)
+        self.language_combo.setCurrentIndex(max(0, self.language_combo.findData(self.config.language)))
+        self.language_combo.setToolTip(tr("Language of the app. Changing it restarts the app."))
+        language_layout.addRow(tr("App language"), self.language_combo)
+
+        behavior_group = QGroupBox(tr("Window Behavior"))
         behavior_layout = QVBoxLayout(behavior_group)
         behavior_layout.setContentsMargins(16, 16, 16, 16)
         behavior_layout.setSpacing(12)
         layout.addWidget(behavior_group)
 
-        self.close_to_tray_checkbox = QCheckBox("Hide to tray when the window is closed")
+        self.close_to_tray_checkbox = QCheckBox(tr("Hide to tray when the window is closed"))
         self.close_to_tray_checkbox.setChecked(self.config.close_to_tray_on_close)
-        self.close_to_tray_checkbox.setToolTip("When enabled, clicking the window X hides the app to the system tray. If disabled, clicking X fully closes the application and stops the watcher.")
+        self.close_to_tray_checkbox.setToolTip(tr("When enabled, clicking the window X hides the app to the system tray. If disabled, clicking X fully closes the application and stops the watcher."))
         behavior_layout.addWidget(self.close_to_tray_checkbox)
 
-        self.start_watcher_checkbox = QCheckBox("Start watcher automatically when the app opens")
+        self.start_watcher_checkbox = QCheckBox(tr("Start watcher automatically when the app opens"))
         self.start_watcher_checkbox.setChecked(self.config.start_watcher_on_launch)
-        self.start_watcher_checkbox.setToolTip("When enabled, the watcher starts automatically on launch using the saved config. Disabled by default.")
+        self.start_watcher_checkbox.setToolTip(tr("When enabled, the watcher starts automatically on launch using the saved config. Disabled by default."))
         behavior_layout.addWidget(self.start_watcher_checkbox)
 
-        logging_group = QGroupBox("Logging")
+        logging_group = QGroupBox(tr("Logging"))
         logging_layout = QFormLayout(logging_group)
         logging_layout.setContentsMargins(16, 16, 16, 16)
         logging_layout.setHorizontalSpacing(14)
@@ -1175,32 +1198,32 @@ class SettingsDialog(QDialog):
         logging_layout.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
         layout.addWidget(logging_group)
 
-        self.file_logging_checkbox = QCheckBox("Write activity to log files")
+        self.file_logging_checkbox = QCheckBox(tr("Write activity to log files"))
         self.file_logging_checkbox.setChecked(self.config.file_logging_enabled)
-        self.file_logging_checkbox.setToolTip("When enabled, activity is written to dated log files. Detection and watcher messages will be saved.")
+        self.file_logging_checkbox.setToolTip(tr("When enabled, activity is written to dated log files. Detection and watcher messages will be saved."))
         self.file_logging_checkbox.toggled.connect(self._refresh_logging_state)
-        logging_layout.addRow("File logging", self.file_logging_checkbox)
+        logging_layout.addRow(tr("File logging"), self.file_logging_checkbox)
 
         log_dir_widget = QWidget()
         log_dir_row = QHBoxLayout(log_dir_widget)
         log_dir_row.setContentsMargins(0, 0, 0, 0)
         log_dir_row.setSpacing(8)
         self.log_directory_edit = QLineEdit(self.config.log_directory)
-        self.log_directory_edit.setPlaceholderText("Default: Logs folder next to the executable")
-        self.log_directory_edit.setToolTip("Optional custom folder for log files. Leave blank to use a Logs folder beside the executable.")
+        self.log_directory_edit.setPlaceholderText(tr("Default: Logs folder next to the executable"))
+        self.log_directory_edit.setToolTip(tr("Optional custom folder for log files. Leave blank to use a Logs folder beside the executable."))
         log_dir_row.addWidget(self.log_directory_edit, 1)
-        browse_log_dir_button = QPushButton("Browse")
+        browse_log_dir_button = QPushButton(tr("Browse"))
         browse_log_dir_button.clicked.connect(self._browse_log_directory)
-        browse_log_dir_button.setToolTip("Choose a custom folder for log files.")
+        browse_log_dir_button.setToolTip(tr("Choose a custom folder for log files."))
         log_dir_row.addWidget(browse_log_dir_button)
-        logging_layout.addRow("Log directory", log_dir_widget)
+        logging_layout.addRow(tr("Log directory"), log_dir_widget)
 
-        self.log_debug_checkbox = QCheckBox("Include debug/verbose messages in log files")
+        self.log_debug_checkbox = QCheckBox(tr("Include debug/verbose messages in log files"))
         self.log_debug_checkbox.setChecked(self.config.log_debug_to_file)
-        self.log_debug_checkbox.setToolTip("When enabled, verbose watcher/debug lines are written to the log file too.")
-        logging_layout.addRow("Log detail", self.log_debug_checkbox)
+        self.log_debug_checkbox.setToolTip(tr("When enabled, verbose watcher/debug lines are written to the log file too."))
+        logging_layout.addRow(tr("Log detail"), self.log_debug_checkbox)
 
-        hint = QLabel("If no log directory is chosen, the app writes daily log files to a Logs folder beside the executable.")
+        hint = QLabel(tr("If no log directory is chosen, the app writes daily log files to a Logs folder beside the executable."))
         hint.setObjectName("hintLabel")
         hint.setWordWrap(True)
         layout.addWidget(hint)
@@ -1212,8 +1235,11 @@ class SettingsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self._refresh_logging_state()
+        # Sized from the contents: a fixed height squeezed the groups, more so in longer languages
+        self.resize(max(680, self.sizeHint().width()), self.sizeHint().height())
 
     def apply_to_config(self) -> None:
+        self.config.language = str(self.language_combo.currentData() or i18n.AUTO)
         self.config.close_to_tray_on_close = self.close_to_tray_checkbox.isChecked()
         self.config.start_watcher_on_launch = self.start_watcher_checkbox.isChecked()
         self.config.file_logging_enabled = self.file_logging_checkbox.isChecked()
@@ -1221,7 +1247,7 @@ class SettingsDialog(QDialog):
         self.config.log_debug_to_file = self.log_debug_checkbox.isChecked()
 
     def _browse_log_directory(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, "Select Log Directory")
+        path = QFileDialog.getExistingDirectory(self, tr("Select Log Directory"))
         if path:
             self.log_directory_edit.setText(path)
 
@@ -1234,7 +1260,7 @@ class SettingsDialog(QDialog):
 class ReleaseNotesDialog(QDialog):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Release Notes")
+        self.setWindowTitle(tr("Release Notes"))
         self.resize(760, 560)
         self.setMinimumSize(680, 460)
 
@@ -1242,9 +1268,9 @@ class ReleaseNotesDialog(QDialog):
         layout.setContentsMargins(18, 18, 18, 18)
         layout.setSpacing(14)
 
-        title = QLabel("Release Notes")
+        title = QLabel(tr("Release Notes"))
         title.setObjectName("dialogTitleLabel")
-        subtitle = QLabel("Recent GitHub releases for FiveM Player Assist.")
+        subtitle = QLabel(tr("Recent GitHub releases for FiveM Player Assist."))
         subtitle.setObjectName("dialogSubtitleLabel")
         subtitle.setWordWrap(True)
         layout.addWidget(title)
@@ -1252,7 +1278,7 @@ class ReleaseNotesDialog(QDialog):
 
         self.notes_output = QPlainTextEdit()
         self.notes_output.setReadOnly(True)
-        self.notes_output.setPlainText("Loading release notes...")
+        self.notes_output.setPlainText(tr("Loading release notes..."))
         layout.addWidget(self.notes_output, 1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
@@ -1263,21 +1289,21 @@ class ReleaseNotesDialog(QDialog):
 
     def set_release_notes(self, releases: list[dict[str, str]]) -> None:
         if not releases:
-            self.notes_output.setPlainText("No GitHub releases were returned.")
+            self.notes_output.setPlainText(tr("No GitHub releases were returned."))
             return
 
         sections: list[str] = []
         for release in releases:
-            header = release["tag_name"] or "Untitled release"
+            header = release["tag_name"] or tr("Untitled release")
             if release["name"] and release["name"] != release["tag_name"]:
                 header = f"{header} - {release['name']}"
-            body = release["body"] or "No release notes provided."
+            body = release["body"] or tr("No release notes provided.")
             sections.append(
                 "\n".join(
                     [
                         header,
-                        f"Published: {release['published_at']}" if release["published_at"] else "",
-                        f"URL: {release['html_url']}",
+                        tr("Published: {date}", date=release["published_at"]) if release["published_at"] else "",
+                        tr("URL: {url}", url=release["html_url"]),
                         "",
                         body,
                     ]
@@ -1297,7 +1323,7 @@ class FirstRunSetupDialog(QDialog):
         self.config = config
         self._pages: list[QWidget] = []
 
-        self.setWindowTitle(f"{APP_NAME} Setup")
+        self.setWindowTitle(tr("{app} Setup", app=APP_NAME))
         self.setModal(True)
         self.resize(720, 520)
         self.setMinimumSize(680, 460)
@@ -1306,9 +1332,9 @@ class FirstRunSetupDialog(QDialog):
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(14)
 
-        title = QLabel("First-Time Setup")
+        title = QLabel(tr("First-Time Setup"))
         title.setObjectName("dialogTitleLabel")
-        subtitle = QLabel("Set the basics once so the watcher is ready to use.")
+        subtitle = QLabel(tr("Set the basics once so the watcher is ready to use."))
         subtitle.setObjectName("dialogSubtitleLabel")
         subtitle.setWordWrap(True)
         layout.addWidget(title)
@@ -1329,13 +1355,13 @@ class FirstRunSetupDialog(QDialog):
 
         button_row = QHBoxLayout()
         button_row.addStretch(1)
-        self.back_button = QPushButton("Back")
+        self.back_button = QPushButton(tr("Back"))
         self.back_button.clicked.connect(self._go_back)
-        self.next_button = QPushButton("Next")
+        self.next_button = QPushButton(tr("Next"))
         self.next_button.clicked.connect(self._go_next)
-        self.finish_button = QPushButton("Save and Finish")
+        self.finish_button = QPushButton(tr("Save and Finish"))
         self.finish_button.clicked.connect(self._finish)
-        cancel_button = QPushButton("Cancel")
+        cancel_button = QPushButton(tr("Cancel"))
         cancel_button.clicked.connect(self.reject)
         button_row.addWidget(self.back_button)
         button_row.addWidget(self.next_button)
@@ -1357,25 +1383,31 @@ class FirstRunSetupDialog(QDialog):
         layout.setSpacing(12)
 
         intro = QLabel(
-            "FiveM Player Assist watches your FiveM GTAW chat log, "
-            "matches detection rules, and plays alerts for the lines you care about."
+            tr(
+                "FiveM Player Assist watches your FiveM GTAW chat log, "
+                "matches detection rules, and plays alerts for the lines you care about."
+            )
         )
         intro.setWordWrap(True)
         layout.addWidget(intro)
 
         bullets = QLabel(
-            "This setup will help you:\n"
-            "• pick the FiveM log file to monitor (or use Live NUI)\n"
-            "• set the mention name used by the default mention rule\n"
-            "• review the default detections that ship with the app"
+            tr(
+                "This setup will help you:\n"
+                "• pick the FiveM log file to monitor (or use Live NUI)\n"
+                "• set the mention name used by the default mention rule\n"
+                "• review the default detections that ship with the app"
+            )
         )
         bullets.setWordWrap(True)
         layout.addWidget(bullets)
 
         note = QLabel(
-            "The app works with GTAW Assistant's session file (%LOCALAPPDATA%\\GTAW-Log-Parser-FiveM\\current-session.txt) "
-            "or directly via Live NUI (127.0.0.1:13172) — no GTAW Assistant required for live mode. "
-            "You can change any of this later from the main window."
+            tr(
+                "The app works with GTAW Assistant's session file (%LOCALAPPDATA%\\GTAW-Log-Parser-FiveM\\current-session.txt) "
+                "or directly via Live NUI (127.0.0.1:13172) — no GTAW Assistant required for live mode. "
+                "You can change any of this later from the main window."
+            )
         )
         note.setObjectName("hintLabel")
         note.setWordWrap(True)
@@ -1398,39 +1430,41 @@ class FirstRunSetupDialog(QDialog):
         self.setup_fivem_edit.setPlaceholderText(r"Example: C:\Users\you\AppData\Local\GTAW-Log-Parser-FiveM\current-session.txt")
         self.setup_fivem_edit.setText(getattr(self.config, "fivem_session_path", DEFAULT_FIVEM_SESSION_PATH))
         self.setup_fivem_edit.textChanged.connect(self._refresh_finish_summary)
-        browse_fivem_btn = QPushButton("Browse")
+        browse_fivem_btn = QPushButton(tr("Browse"))
         browse_fivem_btn.clicked.connect(self._browse_setup_fivem)
-        auto_fivem_btn = QPushButton("Auto-Detect")
+        auto_fivem_btn = QPushButton(tr("Auto-Detect"))
         auto_fivem_btn.clicked.connect(self._auto_detect_setup_fivem)
         fivem_row.addWidget(self.setup_fivem_edit, 1)
         fivem_row.addWidget(auto_fivem_btn)
         fivem_row.addWidget(browse_fivem_btn)
-        self.setup_fivem_live_check = QCheckBox("Use Live NUI (direct 127.0.0.1:13172, no file required)")
+        self.setup_fivem_live_check = QCheckBox(tr("Use Live NUI (direct 127.0.0.1:13172, no file required)"))
         self.setup_fivem_live_check.setChecked(bool(getattr(self.config, "fivem_use_live_nui", False)))
         self.setup_fivem_live_check.toggled.connect(self._on_setup_fivem_live_toggled)
-        self.setup_fivem_live_check.setToolTip("Pull directly from FiveM's DevTools WebSocket (fork of GTAW Assistant NuiChatReader).")
+        self.setup_fivem_live_check.setToolTip(tr("Pull directly from FiveM's DevTools WebSocket (fork of GTAW Assistant NuiChatReader)."))
 
         self.mention_name_edit = QLineEdit()
-        self.mention_name_edit.setPlaceholderText("Enter your in-game name")
+        self.mention_name_edit.setPlaceholderText(tr("Enter your in-game name"))
         self.mention_name_edit.textChanged.connect(self._refresh_finish_summary)
 
         fivem_hint = QLabel(
-            "FiveM GTAW: GTAW Assistant captures chat via FiveM NUI (127.0.0.1:13172 → nui://game/ui/root.html → wss) "
-            "and writes current-session.txt. Live NUI bypasses the file and reads the NUI directly."
+            tr(
+                "FiveM GTAW: GTAW Assistant captures chat via FiveM NUI (127.0.0.1:13172 → nui://game/ui/root.html → wss) "
+                "and writes current-session.txt. Live NUI bypasses the file and reads the NUI directly."
+            )
         )
         fivem_hint.setObjectName("hintLabel")
         fivem_hint.setWordWrap(True)
 
         mention_hint = QLabel(
-            "The default Mention rule uses this name. Leave it blank only if you plan to disable mention-based detections."
+            tr("The default Mention rule uses this name. Leave it blank only if you plan to disable mention-based detections.")
         )
         mention_hint.setObjectName("hintLabel")
         mention_hint.setWordWrap(True)
 
-        layout.addRow("FiveM session file", fivem_widget)
+        layout.addRow(tr("FiveM session file"), fivem_widget)
         layout.addRow("", self.setup_fivem_live_check)
         layout.addRow("", fivem_hint)
-        layout.addRow("Mention name", self.mention_name_edit)
+        layout.addRow(tr("Mention name"), self.mention_name_edit)
         layout.addRow("", mention_hint)
         self._fivem_widget = fivem_widget
         self._on_setup_fivem_live_toggled(self.setup_fivem_live_check.isChecked())
@@ -1441,12 +1475,12 @@ class FirstRunSetupDialog(QDialog):
         layout = QVBoxLayout(page)
         layout.setSpacing(10)
 
-        heading = QLabel("Default Detections")
+        heading = QLabel(tr("Default Detections"))
         heading.setObjectName("overviewValueBold")
         layout.addWidget(heading)
 
         info = QLabel(
-            "The app starts with two default detections so it is immediately useful. You can edit or remove them later."
+            tr("The app starts with two default detections so it is immediately useful. You can edit or remove them later.")
         )
         info.setWordWrap(True)
         layout.addWidget(info)
@@ -1455,13 +1489,15 @@ class FirstRunSetupDialog(QDialog):
         self.default_detection_list.setEnabled(False)
         for detection in self.config.detections:
             self.default_detection_list.addItem(
-                f"{detection.name}  •  {detection.category}  •  {detection.rule_type}"
+                f"{detection.name}  •  {detection.category}  •  {_rule_type_label(detection.rule_type)}"
             )
         layout.addWidget(self.default_detection_list, 1)
 
         hint = QLabel(
-            "Tip: the bundled sound browser now opens in the packaged sounds folder, so you can quickly pick a built-in alert "
-            "or drag in your own file from another Explorer window."
+            tr(
+                "Tip: the bundled sound browser now opens in the packaged sounds folder, so you can quickly pick a built-in alert "
+                "or drag in your own file from another Explorer window."
+            )
         )
         hint.setObjectName("hintLabel")
         hint.setWordWrap(True)
@@ -1473,7 +1509,7 @@ class FirstRunSetupDialog(QDialog):
         layout = QVBoxLayout(page)
         layout.setSpacing(10)
 
-        summary_title = QLabel("Ready to Finish")
+        summary_title = QLabel(tr("Ready to Finish"))
         summary_title.setObjectName("overviewValueBold")
         layout.addWidget(summary_title)
 
@@ -1482,8 +1518,10 @@ class FirstRunSetupDialog(QDialog):
         layout.addWidget(self.summary_label)
 
         finish_hint = QLabel(
-            "Saving now writes the standard config file used by the rest of the application. After setup, you can start the "
-            "watcher immediately from the main window."
+            tr(
+                "Saving now writes the standard config file used by the rest of the application. After setup, you can start the "
+                "watcher immediately from the main window."
+            )
         )
         finish_hint.setObjectName("hintLabel")
         finish_hint.setWordWrap(True)
@@ -1498,7 +1536,7 @@ class FirstRunSetupDialog(QDialog):
     def _browse_setup_fivem(self) -> None:
         start = self.setup_fivem_edit.text().strip() or DEFAULT_FIVEM_SESSION_PATH
         parent = str(Path(start).parent) if Path(start).parent.exists() else ""
-        path, _ = QFileDialog.getOpenFileName(self, "Select GTAW FiveM Session File", parent, "Text files (*.txt);;All files (*.*)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Select GTAW FiveM Session File"), parent, tr("Text files (*.txt)") + ";;" + tr("All files (*.*)"))
         if path:
             self.setup_fivem_edit.setText(path)
 
@@ -1509,16 +1547,16 @@ class FirstRunSetupDialog(QDialog):
             candidates = discover_fivem_session_paths()
             if candidates:
                 self.setup_fivem_edit.setText(str(candidates[0]))
-                self.message_label.setText(f"Auto-detected FiveM log: {candidates[0]}")
+                self.message_label.setText(tr("Auto-detected FiveM log: {path}", path=candidates[0]))
                 return
             if FIVEM_SESSION_FILE.exists():
                 self.setup_fivem_edit.setText(str(FIVEM_SESSION_FILE))
-                self.message_label.setText(f"FiveM log at default: {FIVEM_SESSION_FILE}")
+                self.message_label.setText(tr("FiveM log at default: {path}", path=FIVEM_SESSION_FILE))
                 return
         except Exception as e:
-            self.message_label.setText(f"FiveM auto-detect failed: {e}")
+            self.message_label.setText(tr("FiveM auto-detect failed: {error}", error=e))
             return
-        self.message_label.setText(f"FiveM log not found at {DEFAULT_FIVEM_SESSION_PATH} - run GTAW Assistant or enable Live NUI.")
+        self.message_label.setText(tr("FiveM log not found at {path} - run GTAW Assistant or enable Live NUI.", path=DEFAULT_FIVEM_SESSION_PATH))
 
     def _go_back(self) -> None:
         self.stack.setCurrentIndex(max(0, self.stack.currentIndex() - 1))
@@ -1543,16 +1581,16 @@ class FirstRunSetupDialog(QDialog):
         if not hasattr(self, "summary_label"):
             return
         if self.setup_fivem_live_check.isChecked():
-            fivem_text = "Live NUI (127.0.0.1:13172, no file)"
+            fivem_text = tr("Live NUI (127.0.0.1:13172, no file)")
         else:
-            fivem_text = self.setup_fivem_edit.text().strip() or "Not set yet"
-        mention_text = self.mention_name_edit.text().strip() or "Blank"
+            fivem_text = self.setup_fivem_edit.text().strip() or tr("Not set yet")
+        mention_text = self.mention_name_edit.text().strip() or tr("Blank")
         self.summary_label.setText(
             "\n".join(
                 [
-                    f"FiveM source: {fivem_text}",
-                    f"Mention name: {mention_text}",
-                    f"Default detections: {len(self.config.detections)}",
+                    tr("FiveM source: {value}", value=fivem_text),
+                    tr("Mention name: {value}", value=mention_text),
+                    tr("Default detections: {count}", count=len(self.config.detections)),
                 ]
             )
         )
@@ -1564,20 +1602,20 @@ class FirstRunSetupDialog(QDialog):
         if not self.setup_fivem_live_check.isChecked():
             fivem_path = self.setup_fivem_edit.text().strip()
             if not fivem_path:
-                self.message_label.setText("Choose the FiveM GTAW session file or enable Live NUI.")
+                self.message_label.setText(tr("Choose the FiveM GTAW session file or enable Live NUI."))
                 return False
             fivem_file = Path(fivem_path)
             if not fivem_file.exists():
-                self.message_label.setText(f"FiveM session path does not exist: {fivem_file}")
+                self.message_label.setText(tr("FiveM session path does not exist: {path}", path=fivem_file))
                 return False
             if not fivem_file.is_file():
-                self.message_label.setText(f"FiveM session path is not a file: {fivem_file}")
+                self.message_label.setText(tr("FiveM session path is not a file: {path}", path=fivem_file))
                 return False
 
         mention_name = self.mention_name_edit.text().strip()
         mention_required = any(d.rule_type == "mention" and d.enabled for d in self.config.detections)
         if mention_required and not mention_name:
-            self.message_label.setText("Enter your mention name or disable mention detections later from the main window.")
+            self.message_label.setText(tr("Enter your mention name or disable mention detections later from the main window."))
             return False
 
         return True
@@ -1604,6 +1642,7 @@ class PlayerAssistWindow(QMainWindow):
         super().__init__()
         self._config_exists_on_launch = CONFIG_FILE.exists()
         self.config = load_config()
+        i18n.install(QApplication.instance(), self.config.language)  # before any text is created
         self.worker_thread: WatcherThread | None = None
         self.update_check_thread: UpdateCheckThread | None = None
         self.update_download_thread: UpdateDownloadThread | None = None
@@ -1627,12 +1666,12 @@ class PlayerAssistWindow(QMainWindow):
         self._populate_detection_list()
         self._refresh_window_title()
         self._run_first_time_setup_if_needed()
-        self._append_log("GUI ready.")
+        self._append_log(tr("GUI ready."))
         self._log_startup_validation()
         if getattr(sys, "frozen", False):
             self.check_for_updates(silent=True)
         if self.config.start_watcher_on_launch and not self._needs_first_time_setup():
-            self._append_log("Start watcher on launch is enabled.")
+            self._append_log(tr("Start watcher on launch is enabled."))
             self.start()
 
     def _build_ui(self) -> None:
@@ -1652,7 +1691,7 @@ class PlayerAssistWindow(QMainWindow):
         title_col.setSpacing(2)
         title = QLabel(APP_NAME)
         title.setObjectName("titleLabel")
-        subtitle = QLabel("Monitor FiveM chat and get alerts for messages that matter.")
+        subtitle = QLabel(tr("Monitor FiveM chat and get alerts for messages that matter."))
         subtitle.setObjectName("subtitleLabel")
         title_col.addWidget(title)
         title_col.addWidget(subtitle)
@@ -1664,14 +1703,14 @@ class PlayerAssistWindow(QMainWindow):
         status_layout.setSpacing(8)
         self.status_dot = QLabel("\u2022")
         self.status_dot.setObjectName("statusDot")
-        self.status_value_label = QLabel("Stopped")
+        self.status_value_label = QLabel(tr("Stopped"))
         self.status_value_label.setObjectName("statusValue")
         status_layout.addWidget(self.status_dot)
         status_layout.addWidget(self.status_value_label)
         header_layout.addWidget(status_widget)
         self.version_value_label = QLabel(f"v{APP_VERSION}")
         self.version_value_label.setObjectName("summaryLabel")
-        self.version_value_label.setToolTip("Current application version.")
+        self.version_value_label.setToolTip(tr("Current application version."))
         header_layout.addWidget(self.version_value_label)
         root_layout.addWidget(header)
 
@@ -1679,27 +1718,27 @@ class PlayerAssistWindow(QMainWindow):
         top_row.setSpacing(12)
         root_layout.addLayout(top_row)
 
-        watcher_group = QGroupBox("Watcher")
+        watcher_group = QGroupBox(tr("Watcher"))
         watcher_layout = QGridLayout(watcher_group)
         watcher_layout.setHorizontalSpacing(10)
         watcher_layout.setVerticalSpacing(10)
         # FiveM session file (GTAW Assistant current-session.txt)
         self.fivem_session_edit = QLineEdit()
-        self.fivem_session_edit.setToolTip("Path to GTAW Assistant's FiveM session file (current-session.txt). Auto-detected from %LOCALAPPDATA%\\GTAW-Log-Parser-FiveM.")
+        self.fivem_session_edit.setToolTip(tr("Path to GTAW Assistant's FiveM session file (current-session.txt). Auto-detected from %LOCALAPPDATA%\\GTAW-Log-Parser-FiveM."))
         self.fivem_session_edit.setPlaceholderText(r"Example: C:\Users\you\AppData\Local\GTAW-Log-Parser-FiveM\current-session.txt")
-        browse_fivem_button = QPushButton("Browse")
+        browse_fivem_button = QPushButton(tr("Browse"))
         browse_fivem_button.clicked.connect(self._browse_fivem_session)
-        auto_fivem_button = QPushButton("Auto-Detect")
-        auto_fivem_button.setToolTip("Auto-detect GTAW session file at %LOCALAPPDATA%\\GTAW-Log-Parser-FiveM\\current-session.txt")
+        auto_fivem_button = QPushButton(tr("Auto-Detect"))
+        auto_fivem_button.setToolTip(tr("Auto-detect GTAW session file at %LOCALAPPDATA%\\GTAW-Log-Parser-FiveM\\current-session.txt"))
         auto_fivem_button.clicked.connect(self._auto_detect_fivem)
-        self.fivem_live_checkbox = QCheckBox("Live NUI (direct FiveM DevTools)")
-        self.fivem_live_checkbox.setToolTip("Pull directly from FiveM's local NUI DevTools (http://127.0.0.1:13172) instead of tailing the GTAW session file. Requires FiveM + GTAW HUD loaded. (fork of GTAW Assistant NuiChatReader)")
+        self.fivem_live_checkbox = QCheckBox(tr("Live NUI (direct FiveM DevTools)"))
+        self.fivem_live_checkbox.setToolTip(tr("Pull directly from FiveM's local NUI DevTools (http://127.0.0.1:13172) instead of tailing the GTAW session file. Requires FiveM + GTAW HUD loaded. (fork of GTAW Assistant NuiChatReader)"))
         self.fivem_live_checkbox.toggled.connect(self._on_fivem_live_toggled)
         self.mention_name_edit = QLineEdit()
-        self.mention_name_edit.setToolTip("Name to use for mention detection when rule type is 'mention'.")
-        self.mention_name_edit.setPlaceholderText("Enter your in-game name")
+        self.mention_name_edit.setToolTip(tr("Name to use for mention detection when rule type is 'mention'."))
+        self.mention_name_edit.setPlaceholderText(tr("Enter your in-game name"))
         # FiveM row: label + edit + browse + auto
-        watcher_layout.addWidget(QLabel("FiveM log"), 0, 0)
+        watcher_layout.addWidget(QLabel(tr("FiveM log")), 0, 0)
         fivem_row_widget = QWidget()
         fivem_row_layout = QHBoxLayout(fivem_row_widget)
         fivem_row_layout.setContentsMargins(0, 0, 0, 0)
@@ -1709,25 +1748,25 @@ class PlayerAssistWindow(QMainWindow):
         fivem_row_layout.addWidget(auto_fivem_button)
         watcher_layout.addWidget(fivem_row_widget, 0, 1, 1, 2)
         watcher_layout.addWidget(self.fivem_live_checkbox, 1, 1, 1, 2)
-        watcher_layout.addWidget(QLabel("Mention name"), 2, 0)
+        watcher_layout.addWidget(QLabel(tr("Mention name")), 2, 0)
         watcher_layout.addWidget(self.mention_name_edit, 2, 1, 1, 2)
         top_row.addWidget(watcher_group, 3)
 
-        runtime_group = QGroupBox("Runtime")
+        runtime_group = QGroupBox(tr("Runtime"))
         runtime_layout = QVBoxLayout(runtime_group)
         runtime_layout.setSpacing(8)
-        self.debug_checkbox = QCheckBox("Debug mode")
-        self.debug_checkbox.setToolTip("Write detailed watcher and matching activity to the log.")
-        self.global_mute_checkbox = QCheckBox("Global mute")
-        self.global_mute_checkbox.setToolTip("Mute all sounds without disabling detections.")
+        self.debug_checkbox = QCheckBox(tr("Debug mode"))
+        self.debug_checkbox.setToolTip(tr("Write detailed watcher and matching activity to the log."))
+        self.global_mute_checkbox = QCheckBox(tr("Global mute"))
+        self.global_mute_checkbox.setToolTip(tr("Mute all sounds without disabling detections."))
         theme_row = QHBoxLayout()
-        theme_row.addWidget(QLabel("Theme"))
+        theme_row.addWidget(QLabel(tr("Theme")))
         self.theme_combo = QComboBox()
         self.theme_combo.addItems(list(THEMES.keys()))
         self.theme_combo.currentTextChanged.connect(self._on_theme_changed)
         theme_row.addWidget(self.theme_combo, 1)
         replay_row = QHBoxLayout()
-        replay_row.addWidget(QLabel("Replay last"))
+        replay_row.addWidget(QLabel(tr("Replay last")))
         self.replay_spin = QSpinBox()
         self.replay_spin.setRange(0, 9999)
         self.replay_spin.setMaximumWidth(90)
@@ -1743,19 +1782,19 @@ class PlayerAssistWindow(QMainWindow):
         controls_row = QHBoxLayout()
         controls_row.setSpacing(6)
         root_layout.addLayout(controls_row)
-        self.start_button = QPushButton("Start")
+        self.start_button = QPushButton(tr("Start"))
         self.start_button.setObjectName("startButton")
         self.start_button.clicked.connect(self.start)
-        self.start_button.setToolTip("Start watching FiveM GTAW chat (live NUI or session file).")
-        self.stop_button = QPushButton("Stop")
+        self.start_button.setToolTip(tr("Start watching FiveM GTAW chat (live NUI or session file)."))
+        self.stop_button = QPushButton(tr("Stop"))
         self.stop_button.setObjectName("stopButton")
         self.stop_button.clicked.connect(self.stop)
         self.stop_button.setEnabled(False)
-        save_button = QPushButton("Save")
+        save_button = QPushButton(tr("Save"))
         save_button.clicked.connect(self.save_current_config)
-        test_line_button = QPushButton("Test Line")
+        test_line_button = QPushButton(tr("Test Line"))
         test_line_button.clicked.connect(self.open_test_line_dialog)
-        category_audio_button = QPushButton("Category Audio\u2026")
+        category_audio_button = QPushButton(tr("Category Audio\u2026"))
         category_audio_button.clicked.connect(self._open_category_overrides)
         controls_row.addWidget(self.start_button)
         controls_row.addWidget(self.stop_button)
@@ -1773,12 +1812,12 @@ class PlayerAssistWindow(QMainWindow):
         center_splitter.setChildrenCollapsible(False)
         body_splitter.addWidget(center_splitter)
 
-        detections_group = QGroupBox("Detections")
+        detections_group = QGroupBox(tr("Detections"))
         detections_group.setMinimumWidth(540)
         detections_layout = QVBoxLayout(detections_group)
         detections_layout.setSpacing(8)
         filter_row = QHBoxLayout()
-        filter_row.addWidget(QLabel("Category"))
+        filter_row.addWidget(QLabel(tr("Category")))
         self.filter_category_combo = QComboBox()
         self.filter_category_combo.currentIndexChanged.connect(self._populate_detection_list)
         filter_row.addWidget(self.filter_category_combo)
@@ -1795,15 +1834,15 @@ class PlayerAssistWindow(QMainWindow):
 
         detection_buttons = QHBoxLayout()
         detection_buttons.setSpacing(6)
-        add_button = QPushButton("Add")
+        add_button = QPushButton(tr("Add"))
         add_button.clicked.connect(self._add_detection)
-        template_button = QPushButton("Template")
+        template_button = QPushButton(tr("Template"))
         template_button.clicked.connect(self._add_detection_from_template)
-        duplicate_button = QPushButton("Duplicate")
+        duplicate_button = QPushButton(tr("Duplicate"))
         duplicate_button.clicked.connect(self._duplicate_selected_detection)
-        edit_button = QPushButton("Edit")
+        edit_button = QPushButton(tr("Edit"))
         edit_button.clicked.connect(self._edit_selected_detection)
-        remove_button = QPushButton("Remove")
+        remove_button = QPushButton(tr("Remove"))
         remove_button.clicked.connect(self._remove_detection)
         detection_buttons.addWidget(add_button)
         detection_buttons.addWidget(template_button)
@@ -1814,7 +1853,7 @@ class PlayerAssistWindow(QMainWindow):
         detections_layout.addLayout(detection_buttons)
         center_splitter.addWidget(detections_group)
 
-        overview_group = QGroupBox("Selected Detection")
+        overview_group = QGroupBox(tr("Selected Detection"))
         overview_group.setMinimumWidth(460)
         overview_layout = QFormLayout(overview_group)
         overview_layout.setContentsMargins(16, 20, 16, 16)
@@ -1822,7 +1861,7 @@ class PlayerAssistWindow(QMainWindow):
         overview_layout.setVerticalSpacing(10)
         overview_layout.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         overview_layout.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        self.selected_name_value = QLabel("No detection selected")
+        self.selected_name_value = QLabel(tr("No detection selected"))
         self.selected_name_value.setObjectName("overviewValueBold")
         self.selected_name_value.setWordWrap(True)
         self.selected_name_value.setMinimumWidth(200)
@@ -1837,12 +1876,12 @@ class PlayerAssistWindow(QMainWindow):
         self.selected_status_value = QLabel("-")
         self.selected_status_value.setObjectName("overviewStatus")
         self.selected_status_value.setWordWrap(True)
-        overview_layout.addRow("Name", self.selected_name_value)
-        overview_layout.addRow("Category", self.selected_category_value)
-        overview_layout.addRow("Type", self.selected_type_value)
-        overview_layout.addRow("Sound", self.selected_sound_value)
-        overview_layout.addRow("Behavior", self.selected_behavior_value)
-        overview_layout.addRow("Status", self.selected_status_value)
+        overview_layout.addRow(tr("Name"), self.selected_name_value)
+        overview_layout.addRow(tr("Category"), self.selected_category_value)
+        overview_layout.addRow(tr("Type"), self.selected_type_value)
+        overview_layout.addRow(tr("Sound"), self.selected_sound_value)
+        overview_layout.addRow(tr("Behavior"), self.selected_behavior_value)
+        overview_layout.addRow(tr("Status"), self.selected_status_value)
         center_splitter.addWidget(overview_group)
         # Balanced for 1380 width @ 1440p with 125-150% scaling; keep overview legible
         center_splitter.setSizes([640, 520])
@@ -1851,11 +1890,11 @@ class PlayerAssistWindow(QMainWindow):
         center_splitter.setCollapsible(0, False)
         center_splitter.setCollapsible(1, False)
 
-        log_group = QGroupBox("Activity Log")
+        log_group = QGroupBox(tr("Activity Log"))
         log_layout = QVBoxLayout(log_group)
         log_layout.setSpacing(6)
         log_toolbar = QHBoxLayout()
-        clear_log_button = QPushButton("Clear")
+        clear_log_button = QPushButton(tr("Clear"))
         clear_log_button.clicked.connect(self._clear_log)
         log_toolbar.addWidget(clear_log_button)
         log_toolbar.addStretch(1)
@@ -1868,33 +1907,33 @@ class PlayerAssistWindow(QMainWindow):
         body_splitter.addWidget(log_group)
         body_splitter.setSizes([520, 220])
 
-        hide_action = QAction("Hide Window", self)
+        hide_action = QAction(tr("Hide Window"), self)
         hide_action.triggered.connect(self.hide_window)
         self.addAction(hide_action)
         self._create_tray_icon()
 
     def _build_menu_bar(self) -> None:
         menu_bar = self.menuBar()
-        file_menu = menu_bar.addMenu("&File")
-        file_menu.addAction("Save Config", self.save_current_config)
+        file_menu = menu_bar.addMenu(tr("&File"))
+        file_menu.addAction(tr("Save Config"), self.save_current_config)
         file_menu.addSeparator()
-        file_menu.addAction("Import Config\u2026", self.import_config)
-        file_menu.addAction("Export Config\u2026", self.export_config)
+        file_menu.addAction(tr("Import Config\u2026"), self.import_config)
+        file_menu.addAction(tr("Export Config\u2026"), self.export_config)
         file_menu.addSeparator()
-        file_menu.addAction("Settings\u2026", self.open_settings_dialog)
+        file_menu.addAction(tr("Settings\u2026"), self.open_settings_dialog)
         file_menu.addSeparator()
-        file_menu.addAction("Hide to Tray", self.hide_window)
-        file_menu.addAction("Exit", self.exit_app)
-        view_menu = menu_bar.addMenu("&View")
-        view_menu.addAction("Open Logs Folder", self.open_logs_folder)
-        view_menu.addAction("Open Config Folder", self.open_config_folder)
-        tools_menu = menu_bar.addMenu("&Tools")
-        tools_menu.addAction("Test Line\u2026", self.open_test_line_dialog)
-        tools_menu.addAction("Category Audio\u2026", self._open_category_overrides)
-        tools_menu.addAction("Check for Updates\u2026", self.check_for_updates)
-        help_menu = menu_bar.addMenu("&Help")
-        help_menu.addAction("Release Notes\u2026", self.open_release_notes_dialog)
-        help_menu.addAction("About", self.open_about_dialog)
+        file_menu.addAction(tr("Hide to Tray"), self.hide_window)
+        file_menu.addAction(tr("Exit"), self.exit_app)
+        view_menu = menu_bar.addMenu(tr("&View"))
+        view_menu.addAction(tr("Open Logs Folder"), self.open_logs_folder)
+        view_menu.addAction(tr("Open Config Folder"), self.open_config_folder)
+        tools_menu = menu_bar.addMenu(tr("&Tools"))
+        tools_menu.addAction(tr("Test Line\u2026"), self.open_test_line_dialog)
+        tools_menu.addAction(tr("Category Audio\u2026"), self._open_category_overrides)
+        tools_menu.addAction(tr("Check for Updates\u2026"), self.check_for_updates)
+        help_menu = menu_bar.addMenu(tr("&Help"))
+        help_menu.addAction(tr("Release Notes\u2026"), self.open_release_notes_dialog)
+        help_menu.addAction(tr("About"), self.open_about_dialog)
 
     def _apply_styles(self) -> None:
         theme = THEMES.get(self.config.theme, THEMES["Latte Light"])
@@ -2122,20 +2161,20 @@ class PlayerAssistWindow(QMainWindow):
             return
 
         if self._config_exists_on_launch:
-            self._append_log("Configuration is incomplete. Opening setup wizard.")
+            self._append_log(tr("Configuration is incomplete. Opening setup wizard."))
         else:
-            self._append_log("No existing configuration found. Opening first-time setup wizard.")
+            self._append_log(tr("No existing configuration found. Opening first-time setup wizard."))
 
         dialog = FirstRunSetupDialog(self.config, self)
         if dialog.exec() != QDialog.Accepted:
-            self._append_log("Setup wizard was dismissed before completion.")
+            self._append_log(tr("Setup wizard was dismissed before completion."))
             return
 
         self.config = load_config()
         self._load_config_into_form()
         self._populate_detection_list()
         self._apply_styles()
-        self._append_log("First-time setup complete.")
+        self._append_log(tr("First-time setup complete."))
 
     def _load_config_into_form(self) -> None:
         self.fivem_session_edit.setText(getattr(self.config, "fivem_session_path", DEFAULT_FIVEM_SESSION_PATH))
@@ -2227,18 +2266,18 @@ class PlayerAssistWindow(QMainWindow):
         except OSError as error:
             if not getattr(self, "_log_write_error_shown", False):
                 self._log_write_error_shown = True
-                self.log_output.appendPlainText(f"File logging error (further errors suppressed): {error}")
+                self.log_output.appendPlainText(tr("File logging error (further errors suppressed): {error}", error=error))
 
-    def _open_directory(self, path: Path, description: str) -> None:
+    def _open_directory(self, path: Path, error_message: str) -> None:
         try:
             path.mkdir(parents=True, exist_ok=True)
             os.startfile(str(path))
         except OSError as error:
-            self._append_log(f"Could not open {description}: {error}")
+            self._append_log(error_message.format(error=error))
 
     def _browse_fivem_session(self) -> None:
         start = self.fivem_session_edit.text().strip() or DEFAULT_FIVEM_SESSION_PATH
-        path, _ = QFileDialog.getOpenFileName(self, "Select GTAW FiveM Session File", str(Path(start).parent), "Text files (*.txt);;All files (*.*)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Select GTAW FiveM Session File"), str(Path(start).parent), tr("Text files (*.txt)") + ";;" + tr("All files (*.*)"))
         if path:
             self.fivem_session_edit.setText(path)
 
@@ -2249,17 +2288,17 @@ class PlayerAssistWindow(QMainWindow):
             candidates = discover_fivem_session_paths()
             if candidates:
                 self.fivem_session_edit.setText(str(candidates[0]))
-                self._append_log(f"Auto-detected FiveM log: {candidates[0]}")
+                self._append_log(tr("Auto-detected FiveM log: {path}", path=candidates[0]))
                 return
             # Fallback: check default path existence
             if FIVEM_SESSION_FILE.exists():
                 self.fivem_session_edit.setText(str(FIVEM_SESSION_FILE))
-                self._append_log(f"FiveM log at default: {FIVEM_SESSION_FILE}")
+                self._append_log(tr("FiveM log at default: {path}", path=FIVEM_SESSION_FILE))
                 return
         except Exception as e:
-            self._append_log(f"FiveM auto-detect failed: {e}")
+            self._append_log(tr("FiveM auto-detect failed: {error}", error=e))
             return
-        self._append_log(f"FiveM log not found at {DEFAULT_FIVEM_SESSION_PATH} - is GTAW Assistant running?")
+        self._append_log(tr("FiveM log not found at {path} - is GTAW Assistant running?", path=DEFAULT_FIVEM_SESSION_PATH))
 
     def _on_fivem_live_toggled(self, checked: bool) -> None:
         self.fivem_session_edit.setEnabled(not checked)
@@ -2267,40 +2306,42 @@ class PlayerAssistWindow(QMainWindow):
 
     def _log_startup_validation(self) -> None:
         if bool(getattr(self.config, "fivem_use_live_nui", False)):
-            self._append_log("Startup check: FiveM source = live NUI (127.0.0.1:13172) - will connect on Start.")
+            self._append_log(tr("Startup check: FiveM source = live NUI (127.0.0.1:13172) - will connect on Start."))
             # Also probe briefly
             try:
                 from filehandler.fivem_live import probe_fivem_nui
 
                 info = probe_fivem_nui(timeout=1.0)
                 if not info.get("nui_available"):
-                    self._append_log("Startup check: FiveM NUI not yet available (is FiveM running?) - the watcher will keep retrying after Start.")
+                    self._append_log(tr("Startup check: FiveM NUI not yet available (is FiveM running?) - the watcher will keep retrying after Start."))
             except Exception:
                 pass
             return
         fivem_path = Path(getattr(self.config, "fivem_session_path", DEFAULT_FIVEM_SESSION_PATH))
         if not str(fivem_path).strip():
-            self._append_log("Startup check: FiveM session path not set.")
+            self._append_log(tr("Startup check: FiveM session path not set."))
             return
         if not fivem_path.exists():
-            self._append_log(f"Startup check: FiveM session file missing: {fivem_path}")
+            self._append_log(tr("Startup check: FiveM session file missing: {path}", path=fivem_path))
 
             # Suggest default
             if fivem_path != Path(DEFAULT_FIVEM_SESSION_PATH) and Path(DEFAULT_FIVEM_SESSION_PATH).exists():
-                self._append_log(f"Startup check: default FiveM log exists at {DEFAULT_FIVEM_SESSION_PATH}")
+                self._append_log(tr("Startup check: default FiveM log exists at {path}", path=DEFAULT_FIVEM_SESSION_PATH))
         elif not fivem_path.is_file():
-            self._append_log(f"Startup check: FiveM path is not a file: {fivem_path}")
+            self._append_log(tr("Startup check: FiveM path is not a file: {path}", path=fivem_path))
         else:
-            self._append_log(f"Startup check: FiveM session ready: {fivem_path} ({fivem_path.stat().st_size} bytes)")
+            self._append_log(tr("Startup check: FiveM session ready: {path} ({size} bytes)", path=fivem_path, size=fivem_path.stat().st_size))
 
     def _populate_detection_list(self) -> None:
         categories = sorted({d.category for d in self.config.detections if d.category.strip()})
-        filter_values = ["All", *categories]
         with QSignalBlocker(self.filter_category_combo):
-            current = self.filter_category_combo.currentText() or "All"
+            current = self.filter_category_combo.currentData()  # None means all categories
             self.filter_category_combo.clear()
-            self.filter_category_combo.addItems(filter_values)
-            self.filter_category_combo.setCurrentText(current if current in filter_values else "All")
+            self.filter_category_combo.addItem(tr("All"), None)
+            for category in categories:
+                self.filter_category_combo.addItem(category, category)
+            index = self.filter_category_combo.findData(current) if current in categories else 0
+            self.filter_category_combo.setCurrentIndex(max(0, index))
 
         detections = self._filtered_detections()
         self.filtered_detection_ids = [d.id for d in detections]
@@ -2308,12 +2349,12 @@ class PlayerAssistWindow(QMainWindow):
             self.detection_list.clear()
         for detection in detections:
             state = "\u2713" if detection.enabled else "\u2013"
-            label = f"{state}  {detection.name}   \u2022  {detection.category}   \u2022  {detection.rule_type}"
+            label = f"{state}  {detection.name}   \u2022  {detection.category}   \u2022  {_rule_type_label(detection.rule_type)}"
             if detection.cooldown_seconds > 0:
-                label += f"   \u2022  {detection.cooldown_seconds:g}s cd"
+                label += "   \u2022  " + tr("{seconds}s cd", seconds=f"{detection.cooldown_seconds:g}")
             self.detection_list.addItem(QListWidgetItem(label))
 
-        self.detection_summary_label.setText(f"{len(detections)} shown / {len(self.config.detections)} total")
+        self.detection_summary_label.setText(tr("{shown} shown / {total} total", shown=len(detections), total=len(self.config.detections)))
         if detections:
             index = 0
             if self.selected_detection_id is not None:
@@ -2327,8 +2368,8 @@ class PlayerAssistWindow(QMainWindow):
             self._clear_selected_overview()
 
     def _filtered_detections(self) -> list[DetectionConfig]:
-        category = self.filter_category_combo.currentText() or "All"
-        if category == "All":
+        category = self.filter_category_combo.currentData()
+        if not category:
             return list(self.config.detections)
         return [d for d in self.config.detections if d.category == category]
 
@@ -2346,24 +2387,28 @@ class PlayerAssistWindow(QMainWindow):
             return
         self.selected_name_value.setText(detection.name)
         self.selected_category_value.setText(detection.category)
-        self.selected_type_value.setText(detection.rule_type)
-        self.selected_sound_value.setText(Path(detection.sound_path).name if detection.sound_path else "No sound")
-        behavior = f"Cooldown {detection.cooldown_seconds:g}s, Volume {detection.volume_percent}%"
+        self.selected_type_value.setText(_rule_type_label(detection.rule_type))
+        self.selected_sound_value.setText(Path(detection.sound_path).name if detection.sound_path else tr("No sound"))
+        behavior = tr(
+            "Cooldown {seconds}s, Volume {volume}%",
+            seconds=f"{detection.cooldown_seconds:g}",
+            volume=detection.volume_percent,
+        )
         if detection.rule_type == "regex":
             flags = []
             if detection.regex_case_sensitive:
-                flags.append("case")
+                flags.append(tr("case"))
             if detection.regex_multiline:
-                flags.append("multiline")
+                flags.append(tr("multiline"))
             if detection.regex_dotall:
-                flags.append("dotall")
+                flags.append(tr("dotall"))
             if flags:
-                behavior += f", Regex {'/'.join(flags)}"
+                behavior += tr(", Regex {flags}", flags="/".join(flags))
         self.selected_behavior_value.setText(behavior)
-        self.selected_status_value.setText("Enabled" if detection.enabled else "Disabled")
+        self.selected_status_value.setText(tr("Enabled") if detection.enabled else tr("Disabled"))
 
     def _clear_selected_overview(self) -> None:
-        self.selected_name_value.setText("No detection selected")
+        self.selected_name_value.setText(tr("No detection selected"))
         self.selected_category_value.setText("-")
         self.selected_type_value.setText("-")
         self.selected_sound_value.setText("-")
@@ -2384,13 +2429,13 @@ class PlayerAssistWindow(QMainWindow):
     def _add_detection(self) -> None:
         draft = DetectionConfig(
             id=uuid4().hex,
-            name="New Detection",
+            name=tr("New Detection"),
             category="General",
             rule_type="contains",
             pattern="",
             enabled=True,
             sound_path="",
-            log_message="Detected line",
+            log_message=tr("Detected line"),
             cooldown_seconds=0.0,
             volume_percent=100,
         )
@@ -2401,7 +2446,7 @@ class PlayerAssistWindow(QMainWindow):
         self.selected_detection_id = updated.id
         self._populate_detection_list()
         self._mark_dirty()
-        self._append_log(f"Added detection: {updated.name}")
+        self._append_log(tr("Added detection: {name}", name=updated.name))
 
     def _add_detection_from_template(self) -> None:
         dialog = DetectionTemplateDialog(self)
@@ -2410,7 +2455,7 @@ class PlayerAssistWindow(QMainWindow):
 
         draft = dialog.selected_detection()
         if draft is None:
-            self._append_log("No template selected.")
+            self._append_log(tr("No template selected."))
             return
 
         updated = self._open_detection_editor(draft)
@@ -2420,17 +2465,17 @@ class PlayerAssistWindow(QMainWindow):
         self.selected_detection_id = updated.id
         self._populate_detection_list()
         self._mark_dirty()
-        self._append_log(f"Added detection from template: {updated.name}")
+        self._append_log(tr("Added detection from template: {name}", name=updated.name))
 
     def _duplicate_selected_detection(self) -> None:
         detection = self._current_detection()
         if detection is None:
-            self._append_log("Select a detection first.")
+            self._append_log(tr("Select a detection first."))
             return
 
         duplicate = DetectionConfig(
             id=uuid4().hex,
-            name=f"{detection.name} Copy",
+            name=tr("{name} Copy", name=detection.name),
             category=detection.category,
             rule_type=detection.rule_type,
             pattern=detection.pattern,
@@ -2451,12 +2496,12 @@ class PlayerAssistWindow(QMainWindow):
         self.selected_detection_id = updated.id
         self._populate_detection_list()
         self._mark_dirty()
-        self._append_log(f"Duplicated detection: {detection.name} -> {updated.name}")
+        self._append_log(tr("Duplicated detection: {old} -> {new}", old=detection.name, new=updated.name))
 
     def _edit_selected_detection(self) -> None:
         detection = self._current_detection()
         if detection is None:
-            self._append_log("Select a detection first.")
+            self._append_log(tr("Select a detection first."))
             return
         updated = self._open_detection_editor(detection)
         if updated is None:
@@ -2468,7 +2513,7 @@ class PlayerAssistWindow(QMainWindow):
         self.selected_detection_id = updated.id
         self._populate_detection_list()
         self._mark_dirty()
-        self._append_log(f"Updated detection: {updated.name}")
+        self._append_log(tr("Updated detection: {name}", name=updated.name))
 
     def _remove_detection(self) -> None:
         detection = self._current_detection()
@@ -2476,8 +2521,8 @@ class PlayerAssistWindow(QMainWindow):
             return
         confirm = QMessageBox.question(
             self,
-            "Delete Detection",
-            f"Delete detection '{detection.name}'?\n\nThis cannot be undone unless you re-import or recreate it.",
+            tr("Delete Detection"),
+            tr("Delete detection '{name}'?\n\nThis cannot be undone unless you re-import or recreate it.", name=detection.name),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -2487,31 +2532,31 @@ class PlayerAssistWindow(QMainWindow):
         self.selected_detection_id = self.config.detections[0].id if self.config.detections else None
         self._populate_detection_list()
         self._mark_dirty()
-        self._append_log(f"Removed detection: {detection.name}")
+        self._append_log(tr("Removed detection: {name}", name=detection.name))
 
     def _open_category_overrides(self) -> None:
         before = deepcopy(self.config.category_overrides)
         CategoryOverridesDialog(self.config, self).exec()
         if self.config.category_overrides != before:
             self._mark_dirty()
-            self._append_log("Updated category audio overrides.")
+            self._append_log(tr("Updated category audio overrides."))
 
     def _collect_config(self) -> AppConfig | None:
         fivem_path = self.fivem_session_edit.text().strip()
         fivem_live = self.fivem_live_checkbox.isChecked()
         if not fivem_live:
             if not fivem_path:
-                self._append_log("FiveM session path is required (or enable Live NUI).")
+                self._append_log(tr("FiveM session path is required (or enable Live NUI)."))
                 return None
             if not Path(fivem_path).exists():
-                self._append_log(f"FiveM session path does not exist: {fivem_path}")
+                self._append_log(tr("FiveM session path does not exist: {path}", path=fivem_path))
                 return None
             if not Path(fivem_path).is_file():
-                self._append_log(f"FiveM session path is not a file: {fivem_path}")
+                self._append_log(tr("FiveM session path is not a file: {path}", path=fivem_path))
                 return None
         mention_name = self.mention_name_edit.text().strip()
         if any(d.rule_type == "mention" and not mention_name for d in self.config.detections if d.enabled):
-            self._append_log("Mention name is required while mention detections are enabled.")
+            self._append_log(tr("Mention name is required while mention detections are enabled."))
             return None
         self.config.fivem_session_path = fivem_path or DEFAULT_FIVEM_SESSION_PATH
         self.config.fivem_use_live_nui = bool(fivem_live)
@@ -2531,9 +2576,9 @@ class PlayerAssistWindow(QMainWindow):
             # clear dirty if only theme changed
             if not self._has_pending_form_changes():
                 self._set_dirty(False)
-            self._append_log(f"Theme saved: {theme_name}")
+            self._append_log(tr("Theme saved: {theme}", theme=theme_name))
         except Exception as error:
-            self._append_log(f"Could not save theme: {error}")
+            self._append_log(tr("Could not save theme: {error}", error=error))
 
     def save_current_config(self) -> None:
         config = self._collect_config()
@@ -2541,16 +2586,16 @@ class PlayerAssistWindow(QMainWindow):
             return
         save_config(config)
         self._set_dirty(False)
-        self._append_log("Configuration saved.")
+        self._append_log(tr("Configuration saved."))
 
     def import_config(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Import Configuration", "", "JSON files (*.json);;All files (*.*)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Import Configuration"), "", tr("JSON files (*.json)") + ";;" + tr("All files (*.*)"))
         if not path:
             return
         try:
             imported = parse_config(json.loads(Path(path).read_text(encoding="utf-8-sig")))
         except (OSError, ValueError, TypeError, AttributeError) as error:
-            self._append_log(f"Failed to read import file: {error}")
+            self._append_log(tr("Failed to read import file: {error}", error=error))
             return
         save_config(imported)
         self.config = imported
@@ -2558,19 +2603,19 @@ class PlayerAssistWindow(QMainWindow):
         self._load_config_into_form()
         self._populate_detection_list()
         self._apply_styles()
-        self._append_log(f"Imported configuration: {path}")
+        self._append_log(tr("Imported configuration: {path}", path=path))
         if self.worker_thread is not None:
-            self._append_log("Restart the watcher to use the imported configuration.")
+            self._append_log(tr("Restart the watcher to use the imported configuration."))
 
     def export_config(self) -> None:
         config = self._collect_config()
         if config is None:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export Configuration", "app_config.json", "JSON files (*.json);;All files (*.*)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("Export Configuration"), "app_config.json", tr("JSON files (*.json)") + ";;" + tr("All files (*.*)"))
         if not path:
             return
         save_config(config, Path(path))
-        self._append_log(f"Exported configuration: {path}")
+        self._append_log(tr("Exported configuration: {path}", path=path))
 
     def open_test_line_dialog(self) -> None:
         dialog = TestLineDialog(self.config, self)
@@ -2579,14 +2624,14 @@ class PlayerAssistWindow(QMainWindow):
     def check_for_updates(self, silent: bool = False) -> None:
         if self.update_check_thread is not None and self.update_check_thread.isRunning():
             if not silent:
-                self._append_log("Update check is already running.")
+                self._append_log(tr("Update check is already running."))
             return
 
         self._silent_update_check = silent
         if silent:
-            self._append_log("Checking for updates in the background...")
+            self._append_log(tr("Checking for updates in the background..."))
         else:
-            self._append_log("Checking GitHub releases for updates...")
+            self._append_log(tr("Checking GitHub releases for updates..."))
         self.update_check_thread = UpdateCheckThread(self)
         self.update_check_thread.update_ready.connect(self._on_update_check_ready)
         self.update_check_thread.update_failed.connect(self._on_update_check_failed)
@@ -2595,8 +2640,8 @@ class PlayerAssistWindow(QMainWindow):
 
     def _on_update_check_ready(self, payload: dict) -> None:
         current_version = str(payload.get("current_version", APP_VERSION))
-        latest_tag = str(payload.get("latest_tag", "") or "Unknown")
-        latest_version = str(payload.get("latest_version", "") or "Unknown")
+        latest_tag = str(payload.get("latest_tag", "") or tr("Unknown"))
+        latest_version = str(payload.get("latest_version", "") or tr("Unknown"))
         release_name = str(payload.get("release_name", "")).strip()
         published_at = str(payload.get("published_at", "")).strip()
         release_url = str(payload.get("release_url", GITHUB_RELEASES_URL))
@@ -2606,23 +2651,23 @@ class PlayerAssistWindow(QMainWindow):
         portable_asset_name = str(payload.get("portable_asset_name", "")).strip()
 
         if bool(payload.get("is_newer")):
-            self._append_log(f"Update available: v{current_version} -> {latest_tag}")
+            self._append_log(tr("Update available: v{current} -> {latest}", current=current_version, latest=latest_tag))
             if _is_installed_build() and installer_download_url:
                 message = "\n".join(
                     line
                     for line in [
-                        f"You are running v{current_version}.",
-                        f"The latest release is {latest_tag}.",
-                        f"Release name: {release_name}" if release_name else "",
-                        f"Published: {published_at}" if published_at else "",
+                        tr("You are running v{version}.", version=current_version),
+                        tr("The latest release is {tag}.", tag=latest_tag),
+                        tr("Release name: {name}", name=release_name) if release_name else "",
+                        tr("Published: {date}", date=published_at) if published_at else "",
                         "",
-                        "Download and install the update now?",
+                        tr("Download and install the update now?"),
                     ]
                     if line != ""
                 )
                 choice = QMessageBox.question(
                     self,
-                    "Update Available",
+                    tr("Update Available"),
                     message,
                     QMessageBox.Yes | QMessageBox.No,
                     QMessageBox.Yes if not self._silent_update_check else QMessageBox.No,
@@ -2634,18 +2679,18 @@ class PlayerAssistWindow(QMainWindow):
                 message = "\n".join(
                     line
                     for line in [
-                        f"You are running v{current_version}.",
-                        f"The latest release is {latest_tag}.",
-                        f"Release name: {release_name}" if release_name else "",
-                        f"Published: {published_at}" if published_at else "",
+                        tr("You are running v{version}.", version=current_version),
+                        tr("The latest release is {tag}.", tag=latest_tag),
+                        tr("Release name: {name}", name=release_name) if release_name else "",
+                        tr("Published: {date}", date=published_at) if published_at else "",
                         "",
-                        "Download and update the portable build now?",
+                        tr("Download and update the portable build now?"),
                     ]
                     if line != ""
                 )
                 choice = QMessageBox.question(
                     self,
-                    "Update Available",
+                    tr("Update Available"),
                     message,
                     QMessageBox.Yes | QMessageBox.No,
                     QMessageBox.Yes if not self._silent_update_check else QMessageBox.No,
@@ -2657,18 +2702,18 @@ class PlayerAssistWindow(QMainWindow):
             message = "\n".join(
                 line
                 for line in [
-                    f"You are running v{current_version}.",
-                    f"The latest release is {latest_tag}.",
-                    f"Release name: {release_name}" if release_name else "",
-                    f"Published: {published_at}" if published_at else "",
+                    tr("You are running v{version}.", version=current_version),
+                    tr("The latest release is {tag}.", tag=latest_tag),
+                    tr("Release name: {name}", name=release_name) if release_name else "",
+                    tr("Published: {date}", date=published_at) if published_at else "",
                     "",
-                    "Open the GitHub Releases page now?",
+                    tr("Open the GitHub Releases page now?"),
                 ]
                 if line != ""
             )
             choice = QMessageBox.question(
                 self,
-                "Update Available",
+                tr("Update Available"),
                 message,
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.Yes,
@@ -2677,27 +2722,27 @@ class PlayerAssistWindow(QMainWindow):
                 webbrowser.open(release_url)
             return
 
-        self._append_log(f"No update available. Current version v{current_version} is up to date.")
+        self._append_log(tr("No update available. Current version v{version} is up to date.", version=current_version))
         if not self._silent_update_check:
             QMessageBox.information(
                 self,
-                "No Update Available",
+                tr("No Update Available"),
                 "\n".join(
                     line
                     for line in [
-                        f"You are running v{current_version}.",
-                        f"The latest GitHub release is {latest_tag or latest_version}.",
-                        f"Release name: {release_name}" if release_name else "",
-                        f"Published: {published_at}" if published_at else "",
+                        tr("You are running v{version}.", version=current_version),
+                        tr("The latest GitHub release is {tag}.", tag=latest_tag or latest_version),
+                        tr("Release name: {name}", name=release_name) if release_name else "",
+                        tr("Published: {date}", date=published_at) if published_at else "",
                     ]
                     if line != ""
                 ),
             )
 
     def _on_update_check_failed(self, message: str) -> None:
-        self._append_log(f"Update check failed: {message}")
+        self._append_log(tr("Update check failed: {message}", message=message))
         if not self._silent_update_check:
-            QMessageBox.warning(self, "Update Check Failed", message)
+            QMessageBox.warning(self, tr("Update Check Failed"), message)
 
     def _on_update_check_finished(self) -> None:
         self._silent_update_check = False
@@ -2705,11 +2750,11 @@ class PlayerAssistWindow(QMainWindow):
 
     def _download_and_install_update(self, download_url: str, asset_name: str) -> None:
         if self.update_download_thread is not None and self.update_download_thread.isRunning():
-            self._append_log("Update download is already running.")
+            self._append_log(tr("Update download is already running."))
             return
 
-        self.update_progress_dialog = QProgressDialog("Downloading update installer...", "Cancel", 0, 100, self)
-        self.update_progress_dialog.setWindowTitle("Downloading Update")
+        self.update_progress_dialog = QProgressDialog(tr("Downloading update installer..."), tr("Cancel"), 0, 100, self)
+        self.update_progress_dialog.setWindowTitle(tr("Downloading Update"))
         self.update_progress_dialog.setAutoClose(False)
         self.update_progress_dialog.setAutoReset(False)
         self.update_progress_dialog.setMinimumDuration(0)
@@ -2722,13 +2767,13 @@ class PlayerAssistWindow(QMainWindow):
         self.update_download_thread.download_failed.connect(self._on_update_download_failed)
         self.update_download_thread.finished.connect(self._on_update_download_finished)
         self.update_download_thread.start()
-        self._append_log(f"Downloading update installer: {asset_name}")
+        self._append_log(tr("Downloading update installer: {name}", name=asset_name))
 
     def _cancel_update_download(self) -> None:
         if self.update_download_thread is None:
             return
         self.update_download_thread.cancel()
-        self._append_log("Update download cancellation requested.")
+        self._append_log(tr("Update download cancellation requested."))
 
     def _on_update_download_progress(self, bytes_read: int, total_bytes: int) -> None:
         if self.update_progress_dialog is None:
@@ -2737,13 +2782,13 @@ class PlayerAssistWindow(QMainWindow):
             progress = max(0, min(100, int((bytes_read / total_bytes) * 100)))
             self.update_progress_dialog.setMaximum(100)
             self.update_progress_dialog.setValue(progress)
-            self.update_progress_dialog.setLabelText(f"Downloading update installer... {progress}%")
+            self.update_progress_dialog.setLabelText(tr("Downloading update installer... {progress}%", progress=progress))
         else:
             self.update_progress_dialog.setMaximum(0)
-            self.update_progress_dialog.setLabelText("Downloading update installer...")
+            self.update_progress_dialog.setLabelText(tr("Downloading update installer..."))
 
     def _on_update_download_ready(self, installer_path: str) -> None:
-        self._append_log(f"Update downloaded: {installer_path}")
+        self._append_log(tr("Update downloaded: {path}", path=installer_path))
         if self.update_progress_dialog is not None:
             self.update_progress_dialog.canceled.disconnect()  # close() emits canceled
             self.update_progress_dialog.close()
@@ -2756,23 +2801,23 @@ class PlayerAssistWindow(QMainWindow):
         try:
             subprocess.Popen(["msiexec.exe", "/i", installer_path], close_fds=True)
         except OSError as error:
-            QMessageBox.warning(self, "Update Launch Failed", f"Could not launch the Windows installer: {error}")
+            QMessageBox.warning(self, tr("Update Launch Failed"), tr("Could not launch the Windows installer: {error}", error=error))
             return
 
         QMessageBox.information(
             self,
-            "Installer Launched",
-            "The update installer has been launched. The app will now close so Windows Installer can continue.",
+            tr("Installer Launched"),
+            tr("The update installer has been launched. The app will now close so Windows Installer can continue."),
         )
         self.exit_app()
 
     def _on_update_download_failed(self, message: str) -> None:
-        self._append_log(f"Update download failed: {message}")
+        self._append_log(tr("Update download failed: {message}", message=message))
         if self.update_progress_dialog is not None:
             self.update_progress_dialog.canceled.disconnect()  # close() emits canceled
             self.update_progress_dialog.close()
             self.update_progress_dialog = None
-        QMessageBox.warning(self, "Update Download Failed", message)
+        QMessageBox.warning(self, tr("Update Download Failed"), message)
 
     def _on_update_download_finished(self) -> None:
         self.update_download_thread = None
@@ -2903,13 +2948,13 @@ try {{
                 close_fds=True,
             )
         except OSError as error:
-            QMessageBox.warning(self, "Portable Update Failed", f"Could not launch the portable updater: {error}")
+            QMessageBox.warning(self, tr("Portable Update Failed"), tr("Could not launch the portable updater: {error}", error=error))
             return
 
         QMessageBox.information(
             self,
-            "Portable Update Ready",
-            "The portable update has been downloaded. The app will now close, apply the update, and relaunch.",
+            tr("Portable Update Ready"),
+            tr("The portable update has been downloaded. The app will now close, apply the update, and relaunch."),
         )
         self.exit_app()
 
@@ -2920,16 +2965,16 @@ try {{
         dialog.activateWindow()
 
         if self.release_notes_thread is not None and self.release_notes_thread.isRunning():
-            dialog.set_error("Release notes are already being loaded. Please wait for the current request to finish.")
+            dialog.set_error(tr("Release notes are already being loaded. Please wait for the current request to finish."))
             dialog.exec()
             return
 
-        self._append_log("Loading GitHub release notes...")
+        self._append_log(tr("Loading GitHub release notes..."))
         self.release_notes_thread = ReleaseNotesThread(self)
         self.release_notes_thread.release_notes_ready.connect(dialog.set_release_notes)
         self.release_notes_thread.release_notes_failed.connect(dialog.set_error)
         self.release_notes_thread.release_notes_failed.connect(
-            lambda message: self._append_log(f"Release notes load failed: {message}")
+            lambda message: self._append_log(tr("Release notes load failed: {message}", message=message))
         )
         self.release_notes_thread.finished.connect(self._on_release_notes_finished)
         self.release_notes_thread.start()
@@ -2945,29 +2990,48 @@ try {{
         dialog.apply_to_config()
         save_config(self.config)
         self._set_dirty(self._has_pending_form_changes())
-        self._append_log("Updated application settings.")
+        self._append_log(tr("Updated application settings."))
+        if i18n.resolve_language(self.config.language) != i18n.current_language():
+            choice = QMessageBox.question(
+                self,
+                tr("Restart Required"),
+                tr("The new language is used after the app restarts. Restart now?"),
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.Yes,
+            )
+            if choice == QMessageBox.Yes:
+                self.restart_app()
+
+    def restart_app(self) -> None:
+        self.exit_app()
+        if not self._closing_for_exit:
+            return  # closing was cancelled, e.g. from the unsaved changes prompt
+        if getattr(sys, "frozen", False):
+            QProcess.startDetached(sys.executable, sys.argv[1:], os.getcwd())
+        else:
+            QProcess.startDetached(sys.executable, [os.path.abspath(sys.argv[0]), *sys.argv[1:]], os.getcwd())
 
     def open_logs_folder(self) -> None:
-        self._open_directory(self._effective_log_directory(), "logs folder")
+        self._open_directory(self._effective_log_directory(), tr("Could not open the logs folder: {error}"))
 
     def open_config_folder(self) -> None:
-        self._open_directory(APP_DIR, "config folder")
+        self._open_directory(APP_DIR, tr("Could not open the config folder: {error}"))
 
     def open_about_dialog(self) -> None:
         detail_lines = build_details()
         QMessageBox.information(
             self,
-            f"About {APP_NAME}",
+            tr("About {app}", app=APP_NAME),
             "\n".join(
                 [
                     f"{APP_NAME} v{APP_VERSION}",
-                    f"Build: {build_stamp()}",
+                    tr("Build: {build}", build=build_stamp()),
                     *detail_lines,
-                    f"Config file: {CONFIG_FILE}",
-                    f"Default logs folder: {default_logs_directory()}",
+                    tr("Config file: {path}", path=CONFIG_FILE),
+                    tr("Default logs folder: {path}", path=default_logs_directory()),
                     "",
-                    "The app watches FiveM GTAW chat, matches detections, and still works while the game is alt-tabbed or not focused.",
-                    "If 'Hide to tray when the window is closed' is enabled, clicking X keeps the app alive in the tray instead of fully exiting.",
+                    tr("The app watches FiveM GTAW chat, matches detections, and still works while the game is alt-tabbed or not focused."),
+                    tr("If 'Hide to tray when the window is closed' is enabled, clicking X keeps the app alive in the tray instead of fully exiting."),
                 ]
             ),
         )
@@ -2979,16 +3043,16 @@ try {{
         self.tray_icon = QSystemTrayIcon(self.app_icon, self)
         self.tray_icon.setToolTip(APP_NAME)
         tray_menu = QMenu(self)
-        show_action = tray_menu.addAction("Show Window")
+        show_action = tray_menu.addAction(tr("Show Window"))
         show_action.triggered.connect(self._restore_from_tray)
-        start_action = tray_menu.addAction("Start Watcher")
+        start_action = tray_menu.addAction(tr("Start Watcher"))
         start_action.triggered.connect(self.start)
-        stop_action = tray_menu.addAction("Stop Watcher")
+        stop_action = tray_menu.addAction(tr("Stop Watcher"))
         stop_action.triggered.connect(self.stop)
-        mute_action = tray_menu.addAction("Toggle Global Mute")
+        mute_action = tray_menu.addAction(tr("Toggle Global Mute"))
         mute_action.triggered.connect(self._toggle_global_mute_from_tray)
         tray_menu.addSeparator()
-        quit_action = tray_menu.addAction("Exit")
+        quit_action = tray_menu.addAction(tr("Exit"))
         quit_action.triggered.connect(self.exit_app)
         self.tray_icon.setContextMenu(tray_menu)
         self.tray_icon.activated.connect(self._on_tray_activated)
@@ -3002,7 +3066,9 @@ try {{
 
     def _toggle_global_mute_from_tray(self) -> None:
         self.global_mute_checkbox.setChecked(not self.global_mute_checkbox.isChecked())
-        self._append_log(f"Global mute {'enabled' if self.global_mute_checkbox.isChecked() else 'disabled'} from tray.")
+        self._append_log(
+            tr("Global mute enabled from tray.") if self.global_mute_checkbox.isChecked() else tr("Global mute disabled from tray.")
+        )
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.Trigger:
@@ -3010,10 +3076,10 @@ try {{
 
     def _set_status(self, running: bool) -> None:
         if running:
-            self.status_value_label.setText("Running")
+            self.status_value_label.setText(tr("Running"))
             self.status_dot.setStyleSheet("color: #4ade80;")
         else:
-            self.status_value_label.setText("Stopped")
+            self.status_value_label.setText(tr("Stopped"))
             self.status_dot.setStyleSheet("")
         self.start_button.setEnabled(not running)
         self.stop_button.setEnabled(running)
@@ -3032,7 +3098,7 @@ try {{
         self.worker_thread.watcher_failed.connect(self._on_worker_failed)
         self.worker_thread.start()
         self._set_status(True)
-        self._append_log("Watcher started.")
+        self._append_log(tr("Watcher started."))
 
     def stop(self) -> None:
         if self.worker_thread is None:
@@ -3040,25 +3106,25 @@ try {{
         # Start is re-enabled by _on_worker_finished
         self.worker_thread.stop()
         self.stop_button.setEnabled(False)
-        self._append_log("Watcher stopping.")
+        self._append_log(tr("Watcher stopping."))
 
     def _on_worker_finished(self) -> None:
         self._set_status(False)
         self.worker_thread = None
 
     def _on_worker_failed(self, error: str) -> None:
-        self._append_log(f"Watcher failed: {error}")
+        self._append_log(tr("Watcher failed: {error}", error=error))
 
     def hide_window(self) -> None:
         if getattr(self, "tray_icon", None) is None:
-            self._append_log("System tray is not available on this system.")
+            self._append_log(tr("System tray is not available on this system."))
             return
         self.hide()
-        self._append_log("Window hidden to tray. Watcher will keep running in the background.")
+        self._append_log(tr("Window hidden to tray. Watcher will keep running in the background."))
         if getattr(self, "tray_icon", None) is not None:
             self.tray_icon.showMessage(
                 APP_NAME,
-                "The app is still running in the system tray.",
+                tr("The app is still running in the system tray."),
                 QSystemTrayIcon.Information,
                 2500,
             )
@@ -3075,8 +3141,8 @@ try {{
         if self._dirty:
             choice = QMessageBox.question(
                 self,
-                "Unsaved Changes",
-                "You have unsaved changes. Save them before closing?",
+                tr("Unsaved Changes"),
+                tr("You have unsaved changes. Save them before closing?"),
                 QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel,
                 QMessageBox.Save,
             )

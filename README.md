@@ -46,6 +46,7 @@ The current app includes:
 - category-based mute and volume overrides
 - global mute support
 - a PySide6 desktop GUI (theme auto-saves on switch)
+- interface in English, Spanish, French, Brazilian Portuguese, Romanian and Turkish: it follows the Windows display language, and you can pick another in File > Settings
 - system tray support for background use
 - optional file logging
 - config import and export
