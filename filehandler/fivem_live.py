@@ -318,6 +318,24 @@ def _find_overlap(old: list[str], new: list[str]) -> int:
     return 0
 
 
+def _find_new_live_lines(previous: list[str], current: list[str]) -> list[str]:
+    """Lines of `current` that were not in the previous snapshot.
+
+    Normally the chat only scrolls, so the end of `previous` lines up with the start of
+    `current`. When the HUD rebuilds the chat (for example around the pause menu) that
+    can fail; then only the lines after the last one already seen are new, so the whole
+    history is not alerted on again.
+    """
+    overlap = _find_overlap(previous, current)
+    if overlap or not previous:
+        return current[overlap:]
+    seen = set(previous)
+    for index in range(len(current) - 1, -1, -1):
+        if current[index] in seen:
+            return current[index + 1 :]
+    return current
+
+
 def watch_fivem_live(
     poll_interval: float = 0.5,
     timeout: float = 2.0,
@@ -354,11 +372,20 @@ def watch_fivem_live(
                 log("Live NUI connected.")
                 connected = True
 
+            # The chat can be empty for a moment, e.g. while the pause menu (ESC) is open.
+            # Keep the last real snapshot, like GTAW Assistant does, or the whole chat
+            # history would be alerted on again when it comes back.
+            if not current:
+                if previous is None:
+                    previous = []  # connected to an empty chat: every line from now on is new
+                stop.wait(poll_interval)
+                continue
+
             if previous is None:
                 new_lines = current[-replay_last:] if replay_last > 0 else []
                 replay_last = 0  # only replay on the first connection
             else:
-                new_lines = current[_find_overlap(previous, current):]
+                new_lines = _find_new_live_lines(previous, current)
             previous = current
             if debug and new_lines:
                 log(f"[LIVE] {len(new_lines)} new line(s).")

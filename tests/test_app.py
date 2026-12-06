@@ -119,6 +119,41 @@ class WatcherTests(unittest.TestCase):
         self.assertTrue(log)
 
 
+class LiveNuiTests(unittest.TestCase):
+    """Snapshots the HUD can show around the pause menu (ESC) must not replay old chat."""
+
+    HISTORY = [f"[12:00:{i:02d}] ** Se han reportado disparos en las inmediaciones de Vespucci {i}" for i in range(10)]
+
+    def run_snapshots(self, snapshots):
+        found, stop = [], threading.Event()
+        remaining = list(snapshots)
+
+        class SequenceReader(FakeReader):
+            def get_chat_lines(self):
+                if len(remaining) == 1:
+                    stop.set()
+                return list(remaining.pop(0)) if remaining else []
+
+        with mock.patch.object(fivem_live, "LiveNuiReader", SequenceReader):
+            found.extend(fivem_live.watch_fivem_live(poll_interval=0, stop_event=stop, logger=lambda _m: None))
+        return found
+
+    def test_chat_emptied_by_pause_menu_does_not_replay(self):
+        self.assertEqual(self.run_snapshots([self.HISTORY, [], [], self.HISTORY]), [])
+
+    def test_partial_then_full_chat_does_not_replay(self):
+        self.assertEqual(self.run_snapshots([self.HISTORY, self.HISTORY[-3:], self.HISTORY]), [])
+
+    def test_new_line_after_rebuild_alerts_once(self):
+        new = "[12:01:00] ** Se han reportado disparos en las inmediaciones de Davis"
+        found = self.run_snapshots([self.HISTORY, [], self.HISTORY[-3:], self.HISTORY + [new], self.HISTORY + [new]])
+        self.assertEqual(found, [new])
+
+    def test_cleared_chat_still_alerts(self):
+        new = "[12:01:00] Al: hey Bob"
+        self.assertEqual(self.run_snapshots([self.HISTORY, [new]]), [new])
+
+
 class ConfigTests(unittest.TestCase):
     def test_corrupt_config_recovers(self):
         CONFIG.write_text('{"mention')
