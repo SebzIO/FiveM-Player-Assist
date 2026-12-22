@@ -133,8 +133,17 @@ def _strip_chat_timestamp(line: str) -> str:
     return re.sub(r"^\[\d{1,2}:\d{2}:\d{2}\]\s*", "", line, count=1)
 
 
+# Radio lines start with a header such as "** [S: 6 | CH: SEB] ". Its colon is not
+# the one after the speaker's name, so it is skipped before splitting.
+_RADIO_HEADER_RE = re.compile(r"^\*\*\s*\[[^\]]*\]\s*")
+
+
+def _chat_content(line: str) -> str:
+    return _RADIO_HEADER_RE.sub("", _strip_chat_timestamp(line).strip(), count=1)
+
+
 def _extract_message_body(line: str) -> str:
-    content = _strip_chat_timestamp(line).strip()
+    content = _chat_content(line)
     if ": " not in content:
         return ""
     _speaker, message = content.split(": ", 1)
@@ -149,7 +158,7 @@ def _contains_name_reference(text: str, name: str) -> bool:
 
 
 def _extract_speaker_segment(line: str) -> str:
-    content = _strip_chat_timestamp(line).strip()
+    content = _chat_content(line)
     if ": " not in content:
         return ""
     speaker, _message = content.split(": ", 1)

@@ -156,6 +156,24 @@ class LiveNuiTests(unittest.TestCase):
         self.assertEqual(self.run_snapshots([self.HISTORY, [new]]), [new])
 
 
+class MentionTests(unittest.TestCase):
+    def mention_matches(self, line):
+        rule = next(d for d in make_config().detections if d.rule_type == "mention")
+        return linehandler.explain_detection_match(rule, line, "Russo")[0]
+
+    def test_own_radio_message_is_ignored(self):
+        self.assertFalse(self.mention_matches("** [S: 6 | CH: SEB] Erik Russo says: Nothing? OK, thanks Art."))
+
+    def test_own_say_message_is_ignored(self):
+        self.assertFalse(self.mention_matches("[12:00:00] Erik Russo says: Poggers."))
+
+    def test_mention_by_someone_else_on_radio_alerts(self):
+        self.assertTrue(self.mention_matches("[12:00:00] ** [S: 6 | CH: SEB] Art Vale says: Thanks Russo."))
+
+    def test_mention_by_someone_else_alerts(self):
+        self.assertTrue(self.mention_matches("Art Vale says: Russo, you there?"))
+
+
 class ConfigTests(unittest.TestCase):
     def test_corrupt_config_recovers(self):
         CONFIG.write_text('{"mention')
