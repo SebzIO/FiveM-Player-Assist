@@ -90,7 +90,9 @@ class _QtTextTranslator(QTranslator):
             translated = _catalog.get(source_text)
             if translated:
                 return translated
-        return ""  # not handled: Qt keeps its own text
+        # Not translated: give back Qt's own English text. An empty string would count
+        # as a translation and leave the button blank.
+        return source_text
 
 
 def install(app, setting: str) -> str:

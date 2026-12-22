@@ -1,5 +1,7 @@
 """Regression tests. Run with: python -m unittest discover tests"""
 import copy
+import functools
+import operator
 import ctypes
 import os
 import sys
@@ -302,6 +304,20 @@ class I18nTests(unittest.TestCase):
             self.assertEqual(i18n.resolve_language("auto"), "en")
         with mock.patch.object(i18n.QLocale, "system", return_value=i18n.QLocale("tr_TR")):
             self.assertEqual(i18n.resolve_language("auto"), "tr")
+
+    def test_standard_buttons_have_text_in_every_language(self):
+        buttons = {
+            QMessageBox.Yes: "&Yes", QMessageBox.No: "&No", QMessageBox.Save: "Save",
+            QMessageBox.Discard: "Discard", QMessageBox.Cancel: "Cancel", QMessageBox.Ok: "OK",
+        }
+        for language in i18n.LANGUAGE_NAMES:
+            with self.subTest(language=language):
+                i18n.install(APP, language)
+                box = QMessageBox()
+                box.setStandardButtons(functools.reduce(operator.or_, buttons))
+                for button, english in buttons.items():
+                    expected = i18n.CATALOGS[language].get(english, english)
+                    self.assertEqual(box.button(button).text().replace("&", ""), expected.replace("&", ""))
 
     def test_window_builds_in_every_language(self):
         SESSION.write_text("[12:00:00] x\n")
